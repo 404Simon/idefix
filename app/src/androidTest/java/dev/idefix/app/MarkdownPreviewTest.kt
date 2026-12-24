@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.idefix.app.domain.model.ThemeMode
 import dev.idefix.app.ui.editor.MarkdownDocument
 import dev.idefix.app.ui.editor.MarkdownPreview
 import dev.idefix.app.ui.theme.IdefixTheme
@@ -42,7 +41,7 @@ class MarkdownPreviewTest {
     @Test
     fun frontmatterIsRenderedAsMetadataAndHiddenFromMarkdown() {
         composeRule.setContent {
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
+            IdefixTheme {
                 MarkdownPreview(document = document, onInternalLink = {})
             }
         }
@@ -59,7 +58,7 @@ class MarkdownPreviewTest {
     @Test
     fun frontmatterCanBeCollapsed() {
         composeRule.setContent {
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
+            IdefixTheme {
                 MarkdownPreview(document = document, onInternalLink = {})
             }
         }

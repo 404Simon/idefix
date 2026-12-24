@@ -39,10 +39,6 @@ class TodoModelsTest {
     fun detectsOverdueAndFutureTodos() {
         val now = LocalDateTime.of(2026, 10, 30, 12, 0)
         val item = TodoItem(
-            fileId = 1,
-            uri = "content://1",
-            relativePath = "TODO.md",
-            filename = "TODO.md",
             startLine = 1,
             endLine = 1,
             title = "Test",

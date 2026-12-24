@@ -2,113 +2,74 @@ package dev.idefix.app.domain.search
 
 import dev.idefix.app.domain.model.SNIPPET_HIGHLIGHT_END
 import dev.idefix.app.domain.model.SNIPPET_HIGHLIGHT_START
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContentSearchEngineTest {
 
-    private fun doc(
-        id: Long = 1,
-        path: String = "notes/Test.md",
-        content: String,
-    ) = ContentDocument(
-        fileId = id,
-        uri = "content://test/$id",
-        relativePath = path,
-        filename = path.substringAfterLast('/'),
-        content = content,
-    )
-
     @Test
-    fun literalSearchFindsAllLines() = runTest {
-        val document = doc(content = "alpha beta\ngamma\nALPHA again\ndelta alpha")
-        val outcome = ContentSearchEngine.literal(listOf(document), "alpha", caseSensitive = false)
-        assertEquals(3, outcome.hits.size)
-        assertEquals(listOf(1, 3, 4), outcome.hits.map { it.lineNumber })
-        assertTrue(outcome.hits.first().snippet.contains(SNIPPET_HIGHLIGHT_START))
-        assertTrue(outcome.hits.first().snippet.contains(SNIPPET_HIGHLIGHT_END))
+    fun literalSearchFindsAllLines() {
+        val hits = ContentSearchEngine.literal("alpha", caseSensitive = false)
+            .search("alpha beta\ngamma\nALPHA again\ndelta alpha")
+        assertEquals(listOf(1, 3, 4), hits.map { it.lineNumber })
+        assertEquals("${SNIPPET_HIGHLIGHT_START}alpha$SNIPPET_HIGHLIGHT_END beta", hits.first().snippet)
     }
 
     @Test
-    fun literalSearchRespectsCaseSensitivity() = runTest {
-        val document = doc(content = "Alpha\nalpha")
-        val insensitive = ContentSearchEngine.literal(listOf(document), "alpha", caseSensitive = false)
-        val sensitive = ContentSearchEngine.literal(listOf(document), "alpha", caseSensitive = true)
-        assertEquals(2, insensitive.hits.size)
-        assertEquals(1, sensitive.hits.size)
-        assertEquals(2, sensitive.hits.first().lineNumber)
+    fun literalSearchRespectsCaseSensitivity() {
+        val content = "Alpha\nalpha"
+        assertEquals(2, ContentSearchEngine.literal("alpha", caseSensitive = false).search(content).size)
+        assertEquals(listOf(2), ContentSearchEngine.literal("alpha", caseSensitive = true).search(content).map { it.lineNumber })
     }
 
     @Test
-    fun literalEmptyQueryFails() = runTest {
-        assertNotNull(ContentSearchEngine.literal(listOf(doc(content = "x")), "", caseSensitive = false).error)
+    fun regexReturnsLineNumbers() {
+        val hits = ContentSearchEngine.regex("Task \\d+", caseSensitive = false)
+            .search("Task 12\nnothing\nTask 345\nTask abc")
+        assertEquals(listOf(1, 3), hits.map { it.lineNumber })
     }
 
     @Test
-    fun regexReturnsLineNumbers() = runTest {
-        val document = doc(content = "Task 12\nnothing\nTask 345\nTask abc")
-        val outcome = ContentSearchEngine.regex(listOf(document), "Task \\d+", caseSensitive = false)
-        assertEquals(2, outcome.hits.size)
-        assertEquals(listOf(1, 3), outcome.hits.map { it.lineNumber })
-    }
-
-    @Test
-    fun invalidRegexReportsError() = runTest {
-        val outcome = ContentSearchEngine.regex(listOf(doc(content = "x")), "[unclosed", caseSensitive = false)
-        assertNotNull(outcome.error)
-        assertTrue(outcome.error!!.contains("Invalid regex"))
-    }
-
-    @Test
-    fun regexCaseSensitivity() = runTest {
-        val document = doc(content = "Alpha\nalpha")
-        val insensitive = ContentSearchEngine.regex(listOf(document), "alpha", caseSensitive = false)
-        val sensitive = ContentSearchEngine.regex(listOf(document), "alpha", caseSensitive = true)
-        assertEquals(2, insensitive.hits.size)
-        assertEquals(1, sensitive.hits.size)
-    }
-
-    @Test
-    fun multipleFilesAreSearched() = runTest {
-        val docs = listOf(
-            doc(1, "a.md", "needle"),
-            doc(2, "b.md", "nothing"),
-            doc(3, "c.md", "a needle here"),
-        )
-        val outcome = ContentSearchEngine.literal(docs, "needle", caseSensitive = false)
-        assertEquals(2, outcome.hits.size)
-        assertEquals(setOf(1L, 3L), outcome.hits.map { it.document.fileId }.toSet())
-    }
-
-    @Test
-    fun limitBoundsResults() = runTest {
-        val content = (1..50).joinToString("\n") { "match $it" }
-        val outcome = ContentSearchEngine.literal(listOf(doc(content = content)), "match", caseSensitive = false, limit = 3)
-        assertEquals(3, outcome.hits.size)
-    }
-
-    @Test
-    fun cancellationStopsWork() = runTest {
-        val huge = (1..20_000).joinToString("\n") { "line $it with some text" }
-        val docs = (1..100L).map { doc(it, "n$it.md", huge) }
-        val job = launch(Dispatchers.Default) {
-            ContentSearchEngine.literal(docs, "zzz-not-present", caseSensitive = false)
+    fun invalidRegexReportsError() {
+        val error = assertThrows(InvalidSearchException::class.java) {
+            ContentSearchEngine.regex("[unclosed", caseSensitive = false)
         }
-        job.cancelAndJoin()
-        assertTrue(job.isCancelled)
+        assertTrue(error.message!!.contains("Invalid regex"))
     }
 
     @Test
-    fun missingMatchReturnsEmpty() = runTest {
-        val outcome = ContentSearchEngine.literal(listOf(doc(content = "hello")), "world", caseSensitive = false)
-        assertTrue(outcome.hits.isEmpty())
-        assertNull(outcome.error)
+    fun regexCaseSensitivity() {
+        val content = "Alpha\nalpha"
+        assertEquals(2, ContentSearchEngine.regex("alpha", caseSensitive = false).search(content).size)
+        assertEquals(1, ContentSearchEngine.regex("alpha", caseSensitive = true).search(content).size)
+    }
+
+    @Test
+    fun regexMatchingNothingVisibleStillReturnsTheLine() {
+        assertEquals(1, ContentSearchEngine.regex("^", caseSensitive = false).search("alpha").size)
+    }
+
+    @Test
+    fun hitsPerFileAreBounded() {
+        val content = (1..50).joinToString("\n") { "match $it" }
+        val engine = ContentSearchEngine.literal("match", caseSensitive = false)
+        assertEquals(5, engine.search(content).size)
+        assertEquals(3, engine.search(content, limit = 3).size)
+    }
+
+    @Test
+    fun longLinesAreShortenedAroundTheMatch() {
+        val line = "x".repeat(200) + "needle" + "y".repeat(200)
+        val snippet = ContentSearchEngine.literal("needle", caseSensitive = false).search(line).single().snippet
+        assertTrue(snippet.startsWith("…x"))
+        assertTrue(snippet.endsWith("y…"))
+        assertEquals(170, snippet.length)
+    }
+
+    @Test
+    fun missingMatchReturnsEmpty() {
+        assertTrue(ContentSearchEngine.literal("world", caseSensitive = false).search("hello").isEmpty())
     }
 }

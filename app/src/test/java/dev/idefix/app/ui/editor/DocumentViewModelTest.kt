@@ -1,29 +1,22 @@
 package dev.idefix.app.ui.editor
 
+import dev.idefix.app.FakeRecentFilesRepository
+import dev.idefix.app.Messages
 import dev.idefix.app.domain.model.DocumentMode
-import dev.idefix.app.domain.model.FileSummary
+import dev.idefix.app.domain.model.FolderInfo
 import dev.idefix.app.domain.model.IndexResult
 import dev.idefix.app.domain.model.IndexState
 import dev.idefix.app.domain.model.IndexSummary
-import dev.idefix.app.domain.model.RecentFile
-import dev.idefix.app.domain.model.RecentSearch
-import dev.idefix.app.domain.model.ScanProgress
+import dev.idefix.app.domain.model.NoteRef
 import dev.idefix.app.domain.model.ScanResult
-import dev.idefix.app.domain.model.SearchMode
-import dev.idefix.app.domain.model.SearchOutcome
 import dev.idefix.app.domain.model.VaultFile
-import dev.idefix.app.domain.model.VaultInfo
 import dev.idefix.app.domain.repository.IndexRepository
-import dev.idefix.app.domain.repository.RecentFilesRepository
-import dev.idefix.app.domain.repository.SearchRepository
 import dev.idefix.app.domain.repository.VaultRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,118 +34,78 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+private const val CONTENT = "line 1\nline 2\nline 3\n"
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class DocumentViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
-    private val file = VaultFile(
-        documentId = "doc-1",
-        relativePath = "Notes/Test.md",
-        displayName = "Test.md",
-        uri = "content://test/1",
-    )
+    private val note = VaultFile("content://test/1", "Notes/Test.md")
+    private val vault = FakeVaultRepository(mutableMapOf(note.uri to CONTENT))
 
     @Before
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-    }
+    fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
-    fun tearDown() {
-        Dispatchers.resetMain()
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun viewModel(
+        parseDocument: suspend (String) -> MarkdownDocument = { MarkdownDocument.parse(it) },
+    ) = DocumentViewModel(
+        vault,
+        FakeIndexRepository(),
+        FakeRecentFilesRepository(),
+        Messages(),
+        dispatcher,
+        parseDocument,
+    )
+
+    private suspend fun openedInSource(viewModel: DocumentViewModel = viewModel()): DocumentViewModel {
+        viewModel.open(note, mode = DocumentMode.SOURCE)
+        viewModel.state.first { it.file != null }
+        return viewModel
     }
 
     @Test
     fun openingASearchResultAtALineStillStartsInPreviewMode() = runTest(dispatcher.scheduler) {
-        val viewModel = DocumentViewModel(
-            vaultRepository = FakeVaultRepository(file),
-            indexRepository = FakeIndexRepository(),
-            recentFilesRepository = FakeRecentFilesRepository(),
-            searchRepository = FakeSearchRepository(),
-        )
-
-        viewModel.open(
-            OpenDocumentRequest(
-                fileId = 1,
-                uri = file.uri,
-                relativePath = file.relativePath,
-                filename = file.displayName,
-                line = 3,
-            ),
-        )
-        val loaded = viewModel.state.first { !it.isLoading }
+        val viewModel = viewModel()
+        viewModel.open(note, line = 3)
+        val loaded = viewModel.state.first { it.selectionRequest != null }
 
         assertEquals(DocumentMode.PREVIEW, loaded.mode)
+        assertEquals(CONTENT.indexOf("line 3"), loaded.cursorOffset)
         assertNotNull(loaded.preview)
     }
 
     @Test
     fun previewIsParsedOnceAndReusedWhenSwitchingFromSource() = runTest(dispatcher.scheduler) {
-        val viewModel = DocumentViewModel(
-            vaultRepository = FakeVaultRepository(file),
-            indexRepository = FakeIndexRepository(),
-            recentFilesRepository = FakeRecentFilesRepository(),
-            searchRepository = FakeSearchRepository(),
-        )
-
-        viewModel.open(
-            OpenDocumentRequest(
-                fileId = 1,
-                uri = file.uri,
-                relativePath = file.relativePath,
-                filename = file.displayName,
-                mode = DocumentMode.SOURCE,
-            ),
-        )
-        val loaded = viewModel.state.first { !it.isLoading }
-        // A source open does not pay for a preview parse.
-        assertNull(loaded.preview)
+        val viewModel = openedInSource()
+        assertNull(viewModel.state.value.preview)
 
         viewModel.setMode(DocumentMode.PREVIEW)
-        val preparedState = viewModel.state.first { !it.isPreviewLoading && it.preview != null }
-        val prepared = preparedState.preview
-        assertNotNull(prepared)
-        assertEquals("line 1\nline 2\nline 3\n", prepared?.content)
+        val prepared = viewModel.state.first { it.preview != null }.preview
+        assertEquals(CONTENT, prepared?.content)
 
         viewModel.setMode(DocumentMode.SOURCE)
         viewModel.setMode(DocumentMode.PREVIEW)
         advanceUntilIdle()
 
-        val previewState = viewModel.state.value
-        assertEquals(DocumentMode.PREVIEW, previewState.mode)
-        assertSame(prepared, previewState.preview)
-        assertFalse(previewState.isPreviewLoading)
+        assertSame(prepared, viewModel.state.value.preview)
+        assertFalse(viewModel.state.value.isPreviewLoading)
     }
 
     @Test
     fun editingSourceThenSwitchingToPreviewReparsesTheEditedContent() = runTest(dispatcher.scheduler) {
-        val viewModel = DocumentViewModel(
-            vaultRepository = FakeVaultRepository(file),
-            indexRepository = FakeIndexRepository(),
-            recentFilesRepository = FakeRecentFilesRepository(),
-            searchRepository = FakeSearchRepository(),
-        )
-
-        viewModel.open(
-            OpenDocumentRequest(
-                fileId = 1,
-                uri = file.uri,
-                relativePath = file.relativePath,
-                filename = file.displayName,
-                mode = DocumentMode.PREVIEW,
-            ),
-        )
-        viewModel.state.first { !it.isLoading }
+        val viewModel = viewModel()
+        viewModel.open(note)
+        viewModel.state.first { it.preview != null }
 
         viewModel.setMode(DocumentMode.SOURCE)
-        viewModel.onTextChanged("edited\n", "edited\n".length)
+        viewModel.onTextChanged("edited\n", 7)
         assertNull(viewModel.state.value.preview)
 
         viewModel.setMode(DocumentMode.PREVIEW)
-        val previewed = viewModel.state.first { !it.isPreviewLoading && it.preview != null }
-
-        assertEquals("edited\n", previewed.preview?.content)
-        assertFalse(previewed.isPreviewLoading)
+        assertEquals("edited\n", viewModel.state.first { it.preview != null }.preview?.content)
     }
 
     @Test
@@ -161,16 +114,10 @@ class DocumentViewModelTest {
         val parseStarted = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var parses = 0
-        val viewModel = DocumentViewModel(
-            vaultRepository = FakeVaultRepository(file),
-            indexRepository = FakeIndexRepository(),
-            recentFilesRepository = FakeRecentFilesRepository(),
-            searchRepository = FakeSearchRepository(),
-            parseDocument = { content ->
+        val viewModel = openedInSource(
+            viewModel { content ->
                 if (parses++ == 0) {
                     parseStarted.complete(Unit)
-                    // Finish the cancelled request anyway, so only the
-                    // generation check can reject its result.
                     withContext(NonCancellable) { release.await() }
                     staleDocument
                 } else {
@@ -179,124 +126,132 @@ class DocumentViewModelTest {
             },
         )
 
-        viewModel.open(
-            OpenDocumentRequest(
-                fileId = 1,
-                uri = file.uri,
-                relativePath = file.relativePath,
-                filename = file.displayName,
-                mode = DocumentMode.SOURCE,
-            ),
-        )
-        viewModel.state.first { !it.isLoading }
-
-        viewModel.onTextChanged("edited\n", "edited\n".length)
+        viewModel.onTextChanged("edited\n", 7)
         viewModel.setMode(DocumentMode.PREVIEW)
         parseStarted.await()
         assertTrue(viewModel.state.value.isPreviewLoading)
 
-        // The content changes while the first parse is in flight; a fresh parse
-        // for the new text is started.
-        viewModel.onTextChanged("edited again\n", "edited again\n".length)
+        viewModel.onTextChanged("edited again\n", 13)
         assertNull(viewModel.state.value.preview)
         assertTrue(viewModel.state.value.isPreviewLoading)
 
         release.complete(Unit)
+        val settled = viewModel.state.first { !it.isPreviewLoading }
         advanceUntilIdle()
 
-        val settled = viewModel.state.value
-        assertFalse(settled.isPreviewLoading)
-        // The new text won; the stale parse result was discarded.
         assertEquals("edited again\n", settled.preview?.content)
+        assertEquals("edited again\n", viewModel.state.value.preview?.content)
+    }
+
+    @Test
+    fun savingWritesTheEditedContent() = runTest(dispatcher.scheduler) {
+        val viewModel = openedInSource()
+        viewModel.onTextChanged("edited\n", 7)
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals("edited\n", vault.contents[note.uri])
+        assertFalse(viewModel.state.value.isDirty)
+    }
+
+    @Test
+    fun anExternalChangeIsNeverOverwrittenSilently() = runTest(dispatcher.scheduler) {
+        val viewModel = openedInSource()
+        viewModel.onTextChanged("mine\n", 5)
+        vault.contents[note.uri] = CONTENT.replace("\n", "\r\n")
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals(CONTENT.replace("\n", "\r\n"), vault.contents[note.uri])
+        assertEquals(CONTENT.replace("\n", "\r\n"), viewModel.state.value.conflictingContent)
+        assertTrue(viewModel.state.value.isDirty)
+
+        viewModel.overwriteConflict()
+        advanceUntilIdle()
+        assertEquals("mine\n", vault.contents[note.uri])
+    }
+
+    @Test
+    fun leavingADirtyNoteAsksFirst() = runTest(dispatcher.scheduler) {
+        val viewModel = openedInSource()
+        viewModel.onTextChanged("edited\n", 7)
+
+        viewModel.close()
+        assertTrue(viewModel.state.value.confirmLeave)
+        viewModel.stay()
+        assertTrue(viewModel.state.value.isOpen)
+
+        viewModel.close()
+        viewModel.saveAndLeave()
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.isOpen)
+        assertEquals("edited\n", vault.contents[note.uri])
+    }
+
+    @Test
+    fun discardingLeavesTheFileUntouched() = runTest(dispatcher.scheduler) {
+        val viewModel = openedInSource()
+        viewModel.onTextChanged("edited\n", 7)
+        viewModel.close()
+        viewModel.discardAndLeave()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.isOpen)
+        assertEquals(CONTENT, vault.contents[note.uri])
+    }
+
+    @Test
+    fun findStepsThroughMatchesAndWrapsAround() = runTest(dispatcher.scheduler) {
+        val viewModel = openedInSource()
+        viewModel.showFind()
+        viewModel.setFindQuery("LINE")
+        advanceUntilIdle()
+        assertEquals(listOf(0, 7, 14), viewModel.state.value.find?.matches)
+
+        viewModel.findPrevious()
+        assertEquals(14, viewModel.state.value.cursorOffset)
+        viewModel.findNext()
+        assertEquals(0, viewModel.state.value.cursorOffset)
+    }
+
+    @Test
+    fun aMissingNoteShowsAnError() = runTest(dispatcher.scheduler) {
+        val viewModel = viewModel()
+        viewModel.open(VaultFile("content://test/gone", "Gone.md"))
+        advanceUntilIdle()
+
+        assertEquals("Gone.md no longer exists", viewModel.state.value.error)
     }
 }
 
-private class FakeVaultRepository(private val file: VaultFile) : VaultRepository {
-    override val vaultInfo: StateFlow<VaultInfo?> = MutableStateFlow(null)
+private class FakeVaultRepository(val contents: MutableMap<String, String>) : VaultRepository {
+    override val vault = MutableStateFlow<FolderInfo?>(null)
 
-    override suspend fun restoreVault(uri: String, displayName: String?): VaultInfo? = null
-    override suspend fun adoptVault(uri: String, displayName: String?): VaultInfo = error("Not used")
-    override suspend fun clearVault() = Unit
-    override suspend fun validateAccess(): Boolean = true
-    override suspend fun scanMarkdownFiles(
-        includeHidden: Boolean,
-        onProgress: (ScanProgress) -> Unit,
-    ): ScanResult = ScanResult(emptyList())
-
-    override suspend fun readText(file: VaultFile): String = "line 1\nline 2\nline 3\n"
-    override suspend fun writeText(file: VaultFile, content: String) = Unit
-    override suspend fun createMarkdownFile(
-        parentRelativePath: String?,
-        displayName: String,
-        content: String,
-    ): VaultFile = error("Not used")
-
-    override suspend fun renameFile(file: VaultFile, newDisplayName: String): VaultFile =
-        error("Not used")
-
-    override suspend fun deleteFile(file: VaultFile) = Unit
-    override suspend fun resolve(relativePath: String): VaultFile? =
-        if (relativePath == file.relativePath) file else null
-
-    override suspend fun refresh(file: VaultFile): VaultFile? = file
-    override suspend fun exists(file: VaultFile): Boolean = true
+    override suspend fun open(uri: String): FolderInfo = error("Not used")
+    override suspend fun scan(includeHidden: Boolean, onFile: (VaultFile) -> Unit): ScanResult = error("Not used")
+    override suspend fun readText(note: NoteRef): String = contents.getValue(note.uri)
+    override suspend fun writeText(note: NoteRef, content: String) {
+        contents[note.uri] = content
+    }
+    override suspend fun createNote(folder: String, name: String, content: String): VaultFile = error("Not used")
+    override suspend fun rename(note: NoteRef, newName: String): VaultFile = error("Not used")
+    override suspend fun delete(note: NoteRef) = error("Not used")
+    override suspend fun resolve(relativePath: String): VaultFile? = null
+    override suspend fun locate(note: NoteRef): VaultFile? =
+        VaultFile(note.uri, note.relativePath).takeIf { note.uri in contents }
 }
 
 private class FakeIndexRepository : IndexRepository {
-    override val state: StateFlow<IndexState> = MutableStateFlow(IndexState.Idle)
+    override val state = MutableStateFlow<IndexState>(IndexState.Idle)
+    override val revision = MutableStateFlow(0L)
 
-    override suspend fun rebuild(includeHidden: Boolean): IndexResult =
-        IndexResult(0, 0, emptyList())
-
-    override suspend fun reconcile(includeHidden: Boolean): IndexResult =
-        IndexResult(0, 0, emptyList())
-
-    override suspend fun reindexFile(file: VaultFile) = Unit
-    override suspend fun removeFile(fileId: Long) = Unit
+    override suspend fun rebuild(includeHidden: Boolean) = IndexResult()
+    override suspend fun reconcile(includeHidden: Boolean) = IndexResult()
+    override suspend fun reindex(note: NoteRef): Long = 1
+    override suspend fun move(fileId: Long, target: VaultFile) = Unit
+    override suspend fun remove(fileId: Long) = Unit
+    override suspend fun clear() = Unit
+    override suspend fun fileId(note: NoteRef): Long = 1
+    override suspend fun summary() = IndexSummary()
     override fun cancel() = Unit
-    override suspend fun summary(): IndexSummary = IndexSummary(0, null, 0)
-    override suspend fun databaseFileCount(): Int = 0
-    override suspend fun clearIndex() = Unit
-}
-
-private class FakeRecentFilesRepository : RecentFilesRepository {
-    private val files = MutableStateFlow<List<RecentFile>>(emptyList())
-    private val searches = MutableStateFlow<List<RecentSearch>>(emptyList())
-    override val recentFiles: Flow<List<RecentFile>> = files
-    override val recentSearches: Flow<List<RecentSearch>> = searches
-
-    override suspend fun recordOpen(
-        file: VaultFile,
-        fileId: Long,
-        line: Int?,
-        cursorOffset: Int,
-    ) = Unit
-
-    override suspend fun positionFor(fileId: Long): RecentFile? = null
-    override suspend fun updatePosition(
-        fileId: Long,
-        cursorLine: Int,
-        cursorOffset: Int,
-        scrollOffset: Int,
-        matchLine: Int?,
-    ) = Unit
-
-    override suspend fun recordSearch(query: String, mode: SearchMode) = Unit
-    override suspend fun clearHistory() = Unit
-    override suspend fun removeStale() = Unit
-    override fun setLimit(limit: Int) = Unit
-}
-
-private class FakeSearchRepository : SearchRepository {
-    override suspend fun search(
-        query: String,
-        mode: SearchMode,
-        caseSensitive: Boolean,
-        limit: Int,
-        prefixOnly: Boolean,
-    ): SearchOutcome = SearchOutcome(query, mode)
-
-    override suspend fun browseFiles(query: String?): List<FileSummary> = emptyList()
-    override suspend fun summary(): IndexSummary = IndexSummary(0, null, 0)
-    override suspend fun fileIdForPath(relativePath: String): Long? = 1
 }

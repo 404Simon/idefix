@@ -1,21 +1,17 @@
 package dev.idefix.app.ui.search
 
-import dev.idefix.app.domain.model.AppSettings
-import dev.idefix.app.domain.model.FileSummary
-import dev.idefix.app.domain.model.IndexSummary
-import dev.idefix.app.domain.model.RecentFile
-import dev.idefix.app.domain.model.RecentSearch
+import dev.idefix.app.FakeRecentFilesRepository
+import dev.idefix.app.FakeSettingsRepository
+import dev.idefix.app.domain.model.IndexedNote
+import dev.idefix.app.domain.model.SearchCommand
 import dev.idefix.app.domain.model.SearchMode
 import dev.idefix.app.domain.model.SearchOutcome
-import dev.idefix.app.domain.model.VaultFile
-import dev.idefix.app.domain.repository.RecentFilesRepository
+import dev.idefix.app.domain.model.SearchResult
 import dev.idefix.app.domain.repository.SearchRepository
-import dev.idefix.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -186,26 +182,26 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun activeCommandGlyphFollowsTheSelectedCommand() = runTest(dispatcher.scheduler) {
+    fun activeCommandFollowsTheSelectedMode() = runTest(dispatcher.scheduler) {
         val viewModel = viewModel(RecordingSearchRepository())
         advanceUntilIdle()
-        assertEquals('f', viewModel.state.value.activeCommandGlyph)
+        assertEquals(SearchCommand.FILENAME, viewModel.state.value.activeCommand)
 
         viewModel.setQuery("g")
         advanceUntilIdle()
-        assertEquals('g', viewModel.state.value.activeCommandGlyph)
+        assertEquals(SearchCommand.GREP, viewModel.state.value.activeCommand)
 
         viewModel.resetFilter()
         advanceUntilIdle()
         viewModel.setQuery("m")
         advanceUntilIdle()
-        assertEquals('m', viewModel.state.value.activeCommandGlyph)
+        assertEquals(SearchCommand.MODUL, viewModel.state.value.activeCommand)
 
         viewModel.resetFilter()
         advanceUntilIdle()
         viewModel.setQuery("n")
         advanceUntilIdle()
-        assertEquals('n', viewModel.state.value.activeCommandGlyph)
+        assertEquals(SearchCommand.NEW_NOTE, viewModel.state.value.activeCommand)
     }
 
     @Test
@@ -223,14 +219,48 @@ class SearchViewModelTest {
         assertFalse(viewModel.state.value.prefixOnly)
     }
 
-    private fun viewModel(search: RecordingSearchRepository) = SearchViewModel(
+    @Test
+    fun indexChangesRefreshVisibleResultsAndKeepTheSelection() = runTest(dispatcher.scheduler) {
+        val search = RecordingSearchRepository()
+        search.results = List(3) { SearchResult(it.toLong(), "content://$it", "$it.md") }
+        val revision = MutableStateFlow(0L)
+        val viewModel = viewModel(search, revision)
+        viewModel.setQuery("walrus")
+        advanceUntilIdle()
+        viewModel.moveSelection(2)
+
+        search.results = search.results.take(2)
+        revision.value++
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.state.value.results.size)
+        assertEquals(1, viewModel.state.value.selectedIndex)
+    }
+
+    @Test
+    fun choosingAModeSearchesTheCurrentQueryAgain() = runTest(dispatcher.scheduler) {
+        val search = RecordingSearchRepository()
+        val viewModel = viewModel(search)
+        viewModel.setQuery("walrus")
+        advanceUntilIdle()
+
+        viewModel.setMode(SearchMode.REGEX)
+        advanceUntilIdle()
+
+        assertEquals("walrus", search.lastQuery)
+        assertEquals(SearchMode.REGEX, search.lastMode)
+    }
+
+    private fun viewModel(search: RecordingSearchRepository, revision: Flow<Long> = MutableStateFlow(0L)) = SearchViewModel(
         searchRepository = search,
-        recentFilesRepository = NoopRecentFilesRepository(),
+        recentFilesRepository = FakeRecentFilesRepository(),
         settingsRepository = FakeSettingsRepository(),
+        indexRevision = revision,
     )
 }
 
 private class RecordingSearchRepository : SearchRepository {
+    var results: List<SearchResult> = emptyList()
     var lastQuery: String? = null
     var lastMode: SearchMode? = null
     var lastPrefixOnly: Boolean? = null
@@ -239,59 +269,13 @@ private class RecordingSearchRepository : SearchRepository {
         query: String,
         mode: SearchMode,
         caseSensitive: Boolean,
-        limit: Int,
         prefixOnly: Boolean,
     ): SearchOutcome {
         lastQuery = query
         lastMode = mode
         lastPrefixOnly = prefixOnly
-        return SearchOutcome(query = query, mode = mode)
+        return SearchOutcome(results)
     }
 
-    override suspend fun browseFiles(query: String?): List<FileSummary> = emptyList()
-
-    override suspend fun summary(): IndexSummary = IndexSummary(0, null, 0)
-
-    override suspend fun fileIdForPath(relativePath: String): Long? = null
-}
-
-private class NoopRecentFilesRepository : RecentFilesRepository {
-    private val files = MutableStateFlow<List<RecentFile>>(emptyList())
-    private val searches = MutableStateFlow<List<RecentSearch>>(emptyList())
-    override val recentFiles: Flow<List<RecentFile>> = files
-    override val recentSearches: Flow<List<RecentSearch>> = searches
-
-    override suspend fun recordOpen(file: VaultFile, fileId: Long, line: Int?, cursorOffset: Int) = Unit
-    override suspend fun positionFor(fileId: Long): RecentFile? = null
-    override suspend fun updatePosition(
-        fileId: Long,
-        cursorLine: Int,
-        cursorOffset: Int,
-        scrollOffset: Int,
-        matchLine: Int?,
-    ) = Unit
-
-    override suspend fun recordSearch(query: String, mode: SearchMode) = Unit
-    override suspend fun clearHistory() = Unit
-    override suspend fun removeStale() = Unit
-    override fun setLimit(limit: Int) = Unit
-}
-
-private class FakeSettingsRepository : SettingsRepository {
-    private val state = MutableStateFlow(AppSettings(lastSearchMode = SearchMode.FILENAME))
-    override val settings: Flow<AppSettings> = state
-
-    override suspend fun setVault(uri: String, displayName: String) = Unit
-    override suspend fun clearVault() = Unit
-    override suspend fun setLecture(uri: String, displayName: String) = Unit
-    override suspend fun clearLecture() = Unit
-    override suspend fun setTheme(mode: dev.idefix.app.domain.model.ThemeMode) = Unit
-    override suspend fun setIncludeHidden(enabled: Boolean) = Unit
-    override suspend fun setCaseSensitive(enabled: Boolean) = Unit
-    override suspend fun setDynamicColor(enabled: Boolean) = Unit
-    override suspend fun setLastSearchMode(mode: SearchMode) {
-        state.update { it.copy(lastSearchMode = mode) }
-    }
-
-    override suspend fun setRecentLimit(limit: Int) = Unit
+    override suspend fun notes(): List<IndexedNote> = emptyList()
 }

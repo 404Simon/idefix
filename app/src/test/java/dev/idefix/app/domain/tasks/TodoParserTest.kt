@@ -24,7 +24,7 @@ class TodoParserTest {
 
     @Test
     fun parsesTitleBodyDueAndCompletion() {
-        val tasks = TodoParser.parse(content, 1, "content://1", "TODO.md", "TODO.md")
+        val tasks = TodoParser.parse(content)
 
         assertEquals(2, tasks.size)
         val first = tasks.first()
@@ -56,7 +56,7 @@ class TodoParserTest {
             - [ ] Another
         """.trimIndent()
 
-        val tasks = TodoParser.parse(text, 1, "content://1", "TODO.md", "TODO.md")
+        val tasks = TodoParser.parse(text)
 
         assertEquals(listOf("Real", "Another"), tasks.map { it.title })
     }
@@ -74,7 +74,7 @@ class TodoParserTest {
     @Test
     fun crlfContentKeepsItsLineNumbers() {
         val text = "- [ ] One\r\n  Body\r\n\r\n- [ ] Two\r\n"
-        val tasks = TodoParser.parse(text, 1, "content://1", "TODO.md", "TODO.md")
+        val tasks = TodoParser.parse(text)
         assertEquals(2, tasks.size)
         assertEquals("Body", tasks.first().body)
         assertEquals(4, tasks.last().startLine)

@@ -1,665 +1,384 @@
 package dev.idefix.app.ui
 
-import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.currentWindowDpSize
-import androidx.compose.material3.adaptive.layout.AnimatedPane
-import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
-import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
-import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.composables.icons.lucide.CircleAlert
+import com.composables.icons.lucide.Files
+import com.composables.icons.lucide.GraduationCap
+import com.composables.icons.lucide.ListTodo
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.NotebookText
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Settings
 import dev.idefix.app.AppContainer
-import dev.idefix.app.domain.model.DocumentMode
 import dev.idefix.app.domain.model.IndexState
-import dev.idefix.app.domain.model.LectureEntry
-import dev.idefix.app.domain.model.LectureEntryKind
-import dev.idefix.app.domain.model.RecentFile
-import dev.idefix.app.domain.model.SearchResult
-import dev.idefix.app.domain.model.VaultFile
-import dev.idefix.app.navigation.AppSection
-import dev.idefix.app.ui.components.EmptyState
+import dev.idefix.app.domain.model.NoteRef
+import dev.idefix.app.ui.components.Frame
+import dev.idefix.app.ui.components.IconAction
+import dev.idefix.app.ui.components.ListDetail
+import dev.idefix.app.ui.components.LoadingState
+import dev.idefix.app.ui.components.LocalWide
+import dev.idefix.app.ui.components.Spinner
+import dev.idefix.app.ui.components.TabEnter
+import dev.idefix.app.ui.components.TabExit
+import dev.idefix.app.ui.components.gentle
+import dev.idefix.app.ui.components.pushEnter
+import dev.idefix.app.ui.components.pushExit
+import dev.idefix.app.ui.components.rememberDetail
+import dev.idefix.app.ui.editor.DocumentDialogs
 import dev.idefix.app.ui.editor.DocumentScreen
+import dev.idefix.app.ui.editor.DocumentUiState
 import dev.idefix.app.ui.editor.DocumentViewModel
-import dev.idefix.app.ui.editor.OpenDocumentRequest
 import dev.idefix.app.ui.lectures.LecturesScreen
 import dev.idefix.app.ui.lectures.LecturesViewModel
+import dev.idefix.app.ui.search.FilesScreen
 import dev.idefix.app.ui.search.SearchScreen
 import dev.idefix.app.ui.search.SearchViewModel
 import dev.idefix.app.ui.settings.SettingsScreen
 import dev.idefix.app.ui.tasks.TasksScreen
 import dev.idefix.app.ui.tasks.TasksViewModel
+import dev.idefix.app.ui.theme.Label
+import dev.idefix.app.ui.theme.LocalPalette
 import dev.idefix.app.ui.welcome.WelcomeScreen
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Serializable
+private data object TasksRoute
+
+@Serializable
+private data object NotesRoute
+
+@Serializable
+private data object LecturesRoute
+
+@Serializable
+private data object FilesRoute
+
+@Serializable
+private data object SettingsRoute
+
+private enum class Tab(val label: String, val icon: ImageVector, val route: Any) {
+    TASKS("Tasks", Lucide.ListTodo, TasksRoute),
+    NOTES("Notes", Lucide.NotebookText, NotesRoute),
+    LECTURES("Lectures", Lucide.GraduationCap, LecturesRoute),
+}
+
+private val WideWidth = 600.dp
+
 @Composable
-fun IdefixApp(
-    appState: AppUiState,
-    appViewModel: AppViewModel,
-    container: AppContainer,
-    modifier: Modifier = Modifier,
-) {
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val rootFocus = remember { FocusRequester() }
-    val context = LocalContext.current
-
-    val searchViewModel: SearchViewModel = viewModel(
-        factory = idefixViewModelFactory {
-            SearchViewModel(
-                searchRepository = container.searchRepository,
-                recentFilesRepository = container.recentFilesRepository,
-                settingsRepository = container.settings,
-            )
-        },
-    )
-    val documentViewModel: DocumentViewModel = viewModel(
-        factory = idefixViewModelFactory {
-            DocumentViewModel(
-                vaultRepository = container.vaultRepository,
-                indexRepository = container.indexRepository,
-                recentFilesRepository = container.recentFilesRepository,
-                searchRepository = container.searchRepository,
-            )
-        },
-    )
-    val tasksViewModel: TasksViewModel = viewModel(
-        factory = idefixViewModelFactory {
-            TasksViewModel(container.todoRepository, container.syncCoordinator)
-        },
-    )
-    val lecturesViewModel: LecturesViewModel = viewModel(
-        factory = idefixViewModelFactory {
-            LecturesViewModel(container.lectureRepository)
-        },
-    )
-    val searchState by searchViewModel.state.collectAsStateWithLifecycle()
-    val documentState by documentViewModel.state.collectAsStateWithLifecycle()
-    val tasksState by tasksViewModel.state.collectAsStateWithLifecycle()
-    val lecturesState by lecturesViewModel.state.collectAsStateWithLifecycle()
-
-    var section by rememberSaveable { mutableStateOf(AppSection.TASKS) }
-    var showFileBrowser by rememberSaveable { mutableStateOf(false) }
-    var showCreateNote by rememberSaveable { mutableStateOf(false) }
-    var focusRequest by rememberSaveable { mutableStateOf(false) }
-    val saveableStateHolder = rememberSaveableStateHolder()
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var discardDialogOpen by remember { mutableStateOf(false) }
-
-    val vaultPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            appViewModel.onVaultSelected(uri.toString())
-        } else {
-            appViewModel.vaultSelectionCancelled()
-        }
+fun IdefixApp(app: AppContainer, state: AppUiState, viewModel: AppViewModel) {
+    val snackbars = remember { SnackbarHostState() }
+    val vaultPicker = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        uri?.let { viewModel.selectVault(it.toString()) }
     }
-
-    val lecturePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            appViewModel.onLectureSelected(uri.toString())
-        }
-    }
-
-    val adaptiveInfo = currentWindowAdaptiveInfo()
-    val windowWidthDp = currentWindowDpSize().width.value
-    val twoPane = AdaptiveLayoutPolicy.useTwoPane(windowWidthDp)
-    val useRail = AdaptiveLayoutPolicy.useNavigationRail(windowWidthDp)
-    val directive = remember(adaptiveInfo, twoPane) {
-        val base = calculatePaneScaffoldDirective(adaptiveInfo)
-        if (twoPane) base else base.copy(maxHorizontalPartitions = 1)
-    }
-    val navigator = rememberListDetailPaneScaffoldNavigator<Long>(
-        scaffoldDirective = directive,
-        isDestinationHistoryAware = false,
-    )
-
-    val documentVisible = documentState.hasDocument || documentState.isLoading || documentState.error != null
-    // The task and lectures tabs own the whole window, so an open note must not
-    // hide their navigation or intercept the system back gesture there.
-    val documentPaneActive = documentVisible && section != AppSection.TASKS && section != AppSection.LECTURES
-
-    LaunchedEffect(appState.indexState) {
-        if (appState.indexState is IndexState.Ready) {
-            searchViewModel.refreshSummary()
-            tasksViewModel.refresh()
-        }
-    }
-    LaunchedEffect(documentState.saveMessage) {
-        val message = documentState.saveMessage
-        if (message != null && listOf("Saved", "Renamed", "Deleted", "Reloaded").any(message::startsWith)) {
-            searchViewModel.refreshResults()
-            searchViewModel.refreshSummary()
-            tasksViewModel.refresh()
-        }
-    }
-    LaunchedEffect(appState.message) {
-        appState.message?.let {
-            snackbarHostState.showSnackbar(it)
-            appViewModel.consumeMessage()
-        }
-    }
-    LaunchedEffect(tasksState.message) {
-        tasksState.message?.let {
-            snackbarHostState.showSnackbar(it)
-            tasksViewModel.consumeMessage()
-        }
+    val lecturePicker = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        uri?.let { viewModel.selectLectures(it.toString()) }
     }
     LaunchedEffect(Unit) {
-        rootFocus.requestFocus()
+        app.messages.flow.collect { message ->
+            snackbars.currentSnackbarData?.dismiss()
+            launch { snackbars.showSnackbar(message) }
+        }
     }
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.frame)) {
+        when (state.startup) {
+            Startup.Loading -> LoadingState(Modifier.align(Alignment.Center))
+            is Startup.Welcome -> WelcomeScreen(state.startup.error) { vaultPicker.launch(null) }
+            Startup.Ready -> CompositionLocalProvider(LocalWide provides (maxWidth >= WideWidth)) {
+                Shell(app, state, viewModel, { vaultPicker.launch(null) }, { lecturePicker.launch(null) })
+            }
+        }
+        SnackbarHost(
+            snackbars,
+            Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(bottom = 64.dp),
+        )
+    }
+}
 
-    fun closeDetailPane() {
-        scope.launch {
-            var guard = 0
-            while (navigator.canNavigateBack() && guard++ < 10) {
-                navigator.navigateBack()
-            }
-        }
-    }
-
-    fun performOpen(request: OpenDocumentRequest) {
-        if (section == AppSection.SETTINGS) section = AppSection.NOTES
-        documentViewModel.open(request)
-        scope.launch {
-            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, request.fileId ?: -1L)
-        }
-    }
-
-    fun requestOpen(request: OpenDocumentRequest) {
-        if (documentState.isDirty) {
-            pendingAction = { performOpen(request) }
-            discardDialogOpen = true
-        } else {
-            performOpen(request)
-        }
-    }
-
-    fun requestCloseDocument() {
-        if (documentState.isDirty) {
-            pendingAction = {
-                documentViewModel.close()
-                closeDetailPane()
-            }
-            discardDialogOpen = true
-        } else {
-            documentViewModel.close()
-            closeDetailPane()
-        }
-    }
-
-    fun handleInternalLink(raw: String) {
-        val target = raw.substringBefore('#')
-        if (target.isBlank()) return
-        val decoded = android.net.Uri.decode(target)
-        val currentPath = documentState.file?.relativePath ?: ""
-        val parent = currentPath.substringBeforeLast('/', "")
-        val candidates = buildList {
-            if (decoded.startsWith("/")) {
-                add(decoded.trimStart('/'))
-            } else {
-                if (parent.isNotBlank()) add("$parent/$decoded")
-                add(decoded)
-            }
-            if (!decoded.endsWith(".md", ignoreCase = true) && !decoded.endsWith(".markdown", ignoreCase = true)) {
-                add(if (parent.isNotBlank()) "$parent/$decoded.md" else "$decoded.md")
-            }
-        }
-        scope.launch {
-            var file: VaultFile? = null
-            for (candidate in candidates.distinct()) {
-                file = container.vaultRepository.resolve(candidate)
-                if (file != null) break
-            }
-            val resolved = file
-            if (resolved == null) {
-                snackbarHostState.showSnackbar("Linked note not found: $raw")
-                return@launch
-            }
-            val fileId = container.searchRepository.fileIdForPath(resolved.relativePath)
-            requestOpen(
-                OpenDocumentRequest(
-                    fileId = fileId,
-                    uri = resolved.uri,
-                    relativePath = resolved.relativePath,
-                    filename = resolved.displayName,
-                ),
-            )
-        }
-    }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Shell(
+    app: AppContainer,
+    state: AppUiState,
+    viewModel: AppViewModel,
+    onSelectVault: () -> Unit,
+    onSelectLectures: () -> Unit,
+) {
+    val nav = rememberNavController()
+    val wide = LocalWide.current
+    val documents = viewModel { DocumentViewModel(app.vault, app.index, app.recents, app.messages) }
+    val document by documents.state.collectAsStateWithLifecycle()
+    val entry by nav.currentBackStackEntryAsState()
+    var tab by rememberSaveable { mutableStateOf(Tab.TASKS) }
+    LaunchedEffect(entry) { Tab.entries.firstOrNull { entry.isAt(it) }?.let { tab = it } }
+    val readingNote = entry.isAt(Tab.NOTES) && document.isOpen
+    var focusSearch by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
 
     fun openSearch() {
-        if (!twoPane && documentVisible) requestCloseDocument()
-        section = AppSection.NOTES
-        focusRequest = true
+        if (!wide && document.isOpen) documents.close()
+        nav.switchTo(Tab.NOTES)
+        focusSearch = true
     }
 
-    fun openRecent(file: RecentFile) {
-        requestOpen(
-            OpenDocumentRequest(
-                fileId = file.fileId,
-                uri = file.uri,
-                relativePath = file.relativePath,
-                filename = file.filename,
-                line = null,
+    Column(
+        Modifier.fillMaxSize().focusRequester(focus).focusable()
+            .onPreviewKeyEvent { handleShortcut(it, document, documents, readingNote, ::openSearch) }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .imePadding(),
+    ) {
+        Row(
+            Modifier.weight(1f).then(
+                if (wide) Modifier.statusBarsPadding().navigationBarsPadding().padding(end = 8.dp, bottom = 8.dp) else Modifier,
             ),
-        )
-    }
-
-    fun openSearchResult(result: SearchResult) {
-        requestOpen(
-            OpenDocumentRequest(
-                fileId = result.fileId,
-                uri = result.uri,
-                relativePath = result.relativePath,
-                filename = result.filename,
-                line = result.line,
-            ),
-        )
-    }
-
-    fun openLectureExternally(entry: LectureEntry) {
-        val mime = if (entry.kind != LectureEntryKind.OTHER) {
-            entry.kind.defaultMimeType
-        } else {
-            entry.mimeType?.takeIf { it.isNotBlank() } ?: "*/*"
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(entry.uriObject, mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = ClipData.newRawUri(entry.name, entry.uriObject)
-        }
-        try {
-            context.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            appViewModel.showMessage("No app can open ${entry.name}")
-        } catch (e: Exception) {
-            appViewModel.showMessage(e.message ?: "Could not open ${entry.name}")
-        }
-    }
-
-    fun createNote(name: String) {
-        showCreateNote = false
-        scope.launch {
-            try {
-                val parent = name.substringBeforeLast('/', "").ifBlank { null }
-                val fileName = name.substringAfterLast('/')
-                val file = container.vaultRepository.createMarkdownFile(parent, fileName, "")
-                container.indexRepository.reindexFile(file)
-                searchViewModel.refreshSummary()
-                val fileId = container.searchRepository.fileIdForPath(file.relativePath)
-                performOpen(
-                    OpenDocumentRequest(
-                        fileId = fileId,
-                        uri = file.uri,
-                        relativePath = file.relativePath,
-                        filename = file.displayName,
-                        line = 1,
-                        mode = DocumentMode.SOURCE,
-                    ),
-                )
-                snackbarHostState.showSnackbar("Created ${file.displayName}")
-            } catch (e: Exception) {
-                snackbarHostState.showSnackbar(e.message ?: "Could not create the note")
+        ) {
+            if (wide) Rail(tab, nav::switchTo)
+            Pages(app, state, viewModel, nav, documents, document, onSelectVault, onSelectLectures, focusSearch) {
+                focusSearch = false
             }
         }
+        if (!wide && !readingNote && !WindowInsets.isImeVisible) TabBar(tab, nav::switchTo)
     }
-
-    val rootModifier = modifier
-        .fillMaxSize()
-        .focusRequester(rootFocus)
-        .focusable()
-        .onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            if (event.isCtrlPressed) {
-                when (event.key) {
-                    Key.K -> {
-                        openSearch()
-                        true
-                    }
-
-                    Key.S -> {
-                        if (documentState.hasDocument && documentState.isDirty) {
-                            documentViewModel.save()
-                            true
-                        } else {
-                            false
-                        }
-                    }
-
-                    Key.F -> {
-                        if (documentState.hasDocument) {
-                            documentViewModel.setMode(DocumentMode.SOURCE)
-                            documentViewModel.showFind()
-                            true
-                        } else {
-                            false
-                        }
-                    }
-
-                    else -> false
-                }
-            } else if (event.key == Key.Escape && documentPaneActive) {
-                if (documentState.findVisible) {
-                    documentViewModel.hideFind()
-                } else {
-                    requestCloseDocument()
-                }
-                true
-            } else {
-                false
-            }
-        }
-
-    Box(modifier = rootModifier.background(MaterialTheme.colorScheme.background)) {
-        when (appState.phase) {
-            StartupPhase.LOADING -> {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(contentAlignment = Alignment.Center) {
-                        androidx.compose.material3.CircularProgressIndicator()
-                    }
-                }
-            }
-
-            StartupPhase.WELCOME -> WelcomeScreen(
-                error = appState.startupError,
-                versionName = appState.versionName,
-                onSelectVault = { vaultPicker.launch(null) },
-            )
-
-            StartupPhase.READY -> {
-                Scaffold(
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        if (!useRail && !documentPaneActive) {
-                            BottomNavigation(section) { selected ->
-                                section = selected
-                            }
-                        }
-                    },
-                ) { padding ->
-                    Row(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(padding),
-                    ) {
-                        if (useRail) {
-                            NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                                Spacer(Modifier.size(8.dp))
-                                NavigationRailItem(
-                                    selected = false,
-                                    onClick = { openSearch() },
-                                    icon = { Text("I", fontWeight = FontWeight.Bold) },
-                                    label = null,
-                                )
-                                AppSection.entries.forEach { item ->
-                                    NavigationRailItem(
-                                        selected = section == item,
-                                        onClick = { section = item },
-                                        icon = { Icon(sectionIcon(item), contentDescription = null) },
-                                        label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
-                                    )
-                                }
-                            }
-                        }
-                        Box(Modifier.weight(1f).fillMaxSize()) {
-                            saveableStateHolder.SaveableStateProvider(section.name) {
-                                if (section == AppSection.SETTINGS) {
-                                    SettingsScreen(
-                                        appState = appState,
-                                        onSwitchVault = { vaultPicker.launch(null) },
-                                        onBrowseFiles = { showFileBrowser = true },
-                                        onChooseLecturesFolder = { lecturePicker.launch(null) },
-                                        onClearLecturesFolder = appViewModel::clearLecture,
-                                        onRebuild = appViewModel::rebuildIndex,
-                                        onCancel = appViewModel::cancelIndexing,
-                                        onTheme = appViewModel::setTheme,
-                                        onIncludeHidden = appViewModel::setIncludeHidden,
-                                        onCaseSensitive = appViewModel::setCaseSensitive,
-                                        onDynamicColor = appViewModel::setDynamicColor,
-                                        onRecentLimit = appViewModel::setRecentLimit,
-                                        onClearHistory = appViewModel::clearRecentHistory,
-                                        onMessage = appViewModel::showMessage,
-                                    )
-                                } else if (section == AppSection.TASKS) {
-                                    TasksScreen(
-                                        state = tasksState,
-                                        indexState = appState.indexState,
-                                        isSyncing = appState.isSyncing,
-                                        twoPane = twoPane,
-                                        onSync = {
-                                            appViewModel.reconcileIndex()
-                                            tasksViewModel.refresh()
-                                        },
-                                        onCancelSync = appViewModel::cancelIndexing,
-                                        viewModel = tasksViewModel,
-                                    )
-                                } else if (section == AppSection.LECTURES) {
-                                    LecturesScreen(
-                                        state = lecturesState,
-                                        configured = appState.settings.hasLecture,
-                                        twoPane = twoPane,
-                                        onChooseFolder = { lecturePicker.launch(null) },
-                                        onOpenExternal = ::openLectureExternally,
-                                        viewModel = lecturesViewModel,
-                                    )
-                                } else {
-                                    ListDetailPaneScaffold(
-                                        directive = navigator.scaffoldDirective,
-                                        value = navigator.scaffoldValue,
-                                        listPane = {
-                                            AnimatedPane(modifier = Modifier.fillMaxSize()) {
-                                                SearchScreen(
-                                                    state = searchState,
-                                                    indexState = appState.indexState,
-                                                    isSyncing = appState.isSyncing,
-                                                    vaultName = appState.vault?.displayName ?: "Vault",
-                                                    focusRequest = focusRequest,
-                                                    onFocusRequestHandled = { focusRequest = false },
-                                                    onCreateNamedNote = ::createNote,
-                                                    onSwitchVault = { vaultPicker.launch(null) },
-                                                    onOpenResult = ::openSearchResult,
-                                                    onOpenRecent = ::openRecent,
-                                                    onRebuild = appViewModel::rebuildIndex,
-                                                    onCancelIndex = appViewModel::cancelIndexing,
-                                                    viewModel = searchViewModel,
-                                                )
-                                            }
-                                        },
-                                        detailPane = {
-                                            AnimatedPane(modifier = Modifier.fillMaxSize()) {
-                                                if (documentVisible) {
-                                                    DocumentScreen(
-                                                        state = documentState,
-                                                        showBack = !twoPane || documentState.error != null,
-                                                        onBack = ::requestCloseDocument,
-                                                        onOpenInternalLink = ::handleInternalLink,
-                                                        onDeleted = {
-                                                            documentViewModel.close()
-                                                            closeDetailPane()
-                                                            searchViewModel.refreshResults()
-                                                            searchViewModel.refreshSummary()
-                                                            tasksViewModel.refresh()
-                                                            appViewModel.showMessage("Note deleted")
-                                                        },
-                                                        viewModel = documentViewModel,
-                                                    )
-                                                } else {
-                                                    EmptyState(
-                                                        icon = Icons.AutoMirrored.Outlined.Article,
-                                                        title = "No note open",
-                                                        message = "Select a search result to read it here. Ctrl+K returns to search.",
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        BackHandler(enabled = documentPaneActive && !discardDialogOpen) {
-            if (documentState.findVisible) {
-                documentViewModel.hideFind()
-            } else {
-                requestCloseDocument()
-            }
-        }
-    }
-
-    if (showFileBrowser) {
-        FileBrowserDialog(
-            searchRepository = container.searchRepository,
-            onOpenFile = { file ->
-                showFileBrowser = false
-                requestOpen(
-                    OpenDocumentRequest(
-                        fileId = file.fileId,
-                        uri = file.uri,
-                        relativePath = file.relativePath,
-                        filename = file.filename,
-                    ),
-                )
-            },
-            onCreateNote = {
-                showFileBrowser = false
-                showCreateNote = true
-            },
-            onDismiss = { showFileBrowser = false },
-        )
-    }
-
-    if (showCreateNote) {
-        CreateNoteDialog(
-            onDismiss = { showCreateNote = false },
-            onCreate = ::createNote,
-        )
-    }
-
-    if (discardDialogOpen) {
-        AlertDialog(
-            onDismissRequest = {
-                discardDialogOpen = false
-                pendingAction = null
-            },
-            title = { Text("Unsaved changes") },
-            text = { Text("Save your changes before leaving this note?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val action = pendingAction
-                        discardDialogOpen = false
-                        pendingAction = null
-                        if (action != null) {
-                            documentViewModel.save { action() }
-                        } else {
-                            documentViewModel.save()
-                        }
-                    },
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            val action = pendingAction
-                            discardDialogOpen = false
-                            pendingAction = null
-                            documentViewModel.discardChanges()
-                            action?.invoke()
-                        },
-                    ) { Text("Discard") }
-                    TextButton(
-                        onClick = {
-                            discardDialogOpen = false
-                            pendingAction = null
-                        },
-                    ) { Text("Cancel") }
-                }
-            },
-        )
-    }
-
+    DocumentDialogs(document, documents)
 }
 
 @Composable
-private fun BottomNavigation(current: AppSection, onSelect: (AppSection) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        AppSection.entries.forEach { section ->
-            NavigationBarItem(
-                selected = current == section,
-                onClick = { onSelect(section) },
-                icon = { Icon(sectionIcon(section), contentDescription = null) },
-                label = { Text(section.label, style = MaterialTheme.typography.labelSmall) },
+private fun Pages(
+    app: AppContainer,
+    state: AppUiState,
+    viewModel: AppViewModel,
+    nav: NavHostController,
+    documents: DocumentViewModel,
+    document: DocumentUiState,
+    onSelectVault: () -> Unit,
+    onSelectLectures: () -> Unit,
+    focusSearch: Boolean,
+    onSearchFocused: () -> Unit,
+) {
+    val tasks = viewModel { TasksViewModel(app.todos, app.sync, app.messages, app.index.revision) }
+    val search = viewModel { SearchViewModel(app.search, app.recents, app.settings, app.index.revision) }
+    val lectures = viewModel { LecturesViewModel(app.lectures) }
+    val tasksState by tasks.state.collectAsStateWithLifecycle()
+    val searchState by search.state.collectAsStateWithLifecycle()
+    val lecturesState by lectures.state.collectAsStateWithLifecycle()
+    val refreshing = state.sync.index.isRunning
+    val settingsAction = @Composable { IconAction(Lucide.Settings, "Settings", { nav.push(SettingsRoute) }) }
+    val syncActions: @Composable RowScope.() -> Unit = {
+        SyncAction(state.sync, viewModel::reconcile, viewModel::cancelIndexing)
+        settingsAction()
+    }
+    val openNote = { note: NoteRef, line: Int? ->
+        nav.switchTo(Tab.NOTES)
+        documents.open(note, line)
+    }
+
+    NavHost(
+        nav,
+        TasksRoute,
+        enterTransition = { if (targetState.isTab()) TabEnter else pushEnter(back = false) },
+        exitTransition = { if (targetState.isTab()) TabExit else pushExit(back = false) },
+        popEnterTransition = { if (initialState.isTab()) TabEnter else pushEnter(back = true) },
+        popExitTransition = { if (initialState.isTab()) TabExit else pushExit(back = true) },
+    ) {
+        composable<TasksRoute> { TasksScreen(tasksState, tasks, refreshing, viewModel::reconcile, syncActions) }
+        composable<NotesRoute> {
+            ListDetail(
+                detailOpen = document.isOpen,
+                onBack = { if (document.find == null) documents.close() else documents.hideFind() },
+                backClosesDetail = document.find == null && !document.isDirty,
+                list = {
+                    SearchScreen(searchState, search, openNote, documents::create, focusSearch, onSearchFocused) {
+                        IconAction(Lucide.Files, "All notes", { nav.push(FilesRoute) })
+                        syncActions()
+                    }
+                },
+                detail = {
+                    DocumentScreen(rememberDetail(document.takeIf { it.isOpen }) ?: DocumentUiState(), documents)
+                },
             )
+        }
+        composable<LecturesRoute> {
+            LecturesScreen(
+                lecturesState,
+                lectures,
+                configured = state.settings.lectureUri != null,
+                available = state.lectures != null,
+                onSelectLectures,
+                app.messages::show,
+            ) { settingsAction() }
+        }
+        composable<FilesRoute> {
+            Frame {
+                FilesScreen(
+                    app.search,
+                    state.sync.summary,
+                    onOpen = { openNote(it, null) },
+                    onCreate = {
+                        nav.switchTo(Tab.NOTES)
+                        documents.create(it)
+                    },
+                    onBack = nav::popBackStack,
+                )
+            }
+        }
+        composable<SettingsRoute> {
+            Frame { SettingsScreen(state, viewModel, onSelectVault, onSelectLectures, onBack = nav::popBackStack) }
         }
     }
 }
 
-private fun sectionIcon(section: AppSection) = when (section) {
-    AppSection.TASKS -> Icons.Default.CheckCircle
-    AppSection.NOTES -> Icons.AutoMirrored.Outlined.Article
-    AppSection.LECTURES -> Icons.Outlined.School
-    AppSection.SETTINGS -> Icons.Default.Settings
+@Composable
+fun SyncAction(sync: SyncStatus, onSync: () -> Unit, onCancel: () -> Unit) {
+    val running = sync.index.isRunning
+    when {
+        running -> Box(contentAlignment = Alignment.Center) {
+            IconAction(Lucide.RefreshCw, "Cancel sync", onCancel, iconSize = 0.dp)
+            Spinner()
+        }
+        sync.busy -> Spinner(Modifier.padding(12.dp))
+        sync.index is IndexState.Failed ->
+            IconAction(Lucide.CircleAlert, "Retry sync", onSync, color = LocalPalette.current.danger)
+        else -> IconAction(Lucide.RefreshCw, "Sync vault", onSync)
+    }
+}
+
+@Composable
+private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) = Row(
+    Modifier.fillMaxWidth().background(LocalPalette.current.background).navigationBarsPadding().padding(horizontal = 8.dp),
+) {
+    Tab.entries.forEach { TabItem(it, it == selected, Modifier.weight(1f)) { onSelect(it) } }
+}
+
+@Composable
+private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) = Column(
+    Modifier.width(80.dp).padding(top = 8.dp),
+    Arrangement.spacedBy(8.dp),
+) {
+    Tab.entries.forEach { TabItem(it, it == selected, Modifier.fillMaxWidth()) { onSelect(it) } }
+}
+
+@Composable
+private fun TabItem(tab: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val highlight by animateFloatAsState(if (selected) 1f else 0f, gentle(), label = "tab")
+    Column(
+        modifier.selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
+            .padding(top = 8.dp, bottom = 6.dp),
+        Arrangement.spacedBy(2.dp),
+        Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.width(60.dp).height(30.dp), Alignment.Center) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = highlight
+                    scaleX = lerp(0.5f, 1f, highlight)
+                }.background(palette.primary, CircleShape),
+            )
+            Icon(tab.icon, null, Modifier.size(20.dp), lerp(palette.muted, palette.onPrimary, highlight))
+        }
+        Text(tab.label, color = lerp(palette.muted, palette.foreground, highlight), style = Label)
+    }
+}
+
+private fun NavHostController.switchTo(tab: Tab) {
+    if (currentBackStackEntry?.isTab() == false) popBackStack()
+    navigate(tab.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+private fun NavHostController.push(route: Any) = navigate(route) { launchSingleTop = true }
+
+private fun NavBackStackEntry?.isAt(tab: Tab): Boolean = this?.destination?.hasRoute(tab.route::class) == true
+
+private fun NavBackStackEntry.isTab(): Boolean = Tab.entries.any { isAt(it) }
+
+private fun handleShortcut(
+    event: KeyEvent,
+    document: DocumentUiState,
+    documents: DocumentViewModel,
+    readingNote: Boolean,
+    openSearch: () -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    when {
+        event.isCtrlPressed && event.key == Key.K -> openSearch()
+        !readingNote -> return false
+        event.isCtrlPressed && event.key == Key.S -> documents.save()
+        event.isCtrlPressed && event.key == Key.F -> documents.showFind()
+        event.key == Key.Escape -> if (document.find == null) documents.close() else documents.hideFind()
+        else -> return false
+    }
+    return true
 }

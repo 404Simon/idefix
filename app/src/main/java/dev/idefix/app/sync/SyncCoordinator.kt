@@ -5,10 +5,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/**
- * Central place to report background file/index work. The counter is shared by
- * the whole app so every screen can show the same sync state.
- */
 class SyncCoordinator {
 
     private val _activeCount = MutableStateFlow(0)

@@ -1,7 +1,6 @@
 package dev.idefix.app
 
 import android.content.Context
-import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,16 +10,20 @@ import dev.idefix.app.data.recents.DefaultRecentFilesRepository
 import dev.idefix.app.data.search.DefaultSearchRepository
 import dev.idefix.app.data.tasks.DefaultTodoRepository
 import dev.idefix.app.data.vault.SafVaultRepository
-import dev.idefix.app.domain.model.AppSettings
+import dev.idefix.app.domain.model.FolderAccessException
+import dev.idefix.app.domain.model.IndexState
 import dev.idefix.app.domain.model.SearchMode
+import dev.idefix.app.domain.model.TodoConflictException
 import dev.idefix.app.domain.model.TodoDraft
-import dev.idefix.app.domain.model.TodoUpdateResult
 import dev.idefix.app.domain.repository.IndexRepository
+import dev.idefix.app.domain.repository.ReadingPosition
 import dev.idefix.app.domain.repository.SearchRepository
 import dev.idefix.app.domain.repository.TodoRepository
 import dev.idefix.app.domain.repository.VaultRepository
+import dev.idefix.app.sync.SyncCoordinator
 import dev.idefix.app.testing.TestDocumentsProvider
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,10 +31,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDateTime
 
 @RunWith(AndroidJUnit4::class)
 class VaultIntegrationTest {
@@ -39,7 +44,6 @@ class VaultIntegrationTest {
     private lateinit var context: Context
     private lateinit var vaultDir: File
     private lateinit var db: IdefixDatabase
-    private lateinit var settings: FakeSettingsRepository
     private lateinit var vault: VaultRepository
     private lateinit var index: IndexRepository
     private lateinit var search: SearchRepository
@@ -55,15 +59,13 @@ class VaultIntegrationTest {
         TestDocumentsProvider.reset(context)
         vaultDir = TestDocumentsProvider.vaultDir(context)
         seedVault()
-        settings = FakeSettingsRepository(AppSettings())
         db = TestDatabase.create(context)
-        vault = SafVaultRepository(context, settings)
+        vault = SafVaultRepository(context)
         val treeUri = DocumentsContract.buildTreeDocumentUri(TestDocumentsProvider.AUTHORITY, TestDocumentsProvider.ROOT_ID)
-        vault.adoptVault(treeUri.toString(), "Test vault")
-        val syncCoordinator = dev.idefix.app.sync.SyncCoordinator()
-        index = DefaultIndexRepository(db, vault, syncCoordinator)
-        search = DefaultSearchRepository(db.fileDao(), db.ftsDao())
-        todos = DefaultTodoRepository(search, db.ftsDao(), vault, index, syncCoordinator)
+        vault.open(treeUri.toString())
+        index = DefaultIndexRepository(db, vault, SyncCoordinator())
+        search = DefaultSearchRepository(db.fileDao(), db.ftsDao(), index)
+        todos = DefaultTodoRepository(search, db.ftsDao(), vault, index)
         recents = DefaultRecentFilesRepository(db.recentDao())
     }
 
@@ -118,13 +120,12 @@ class VaultIntegrationTest {
 
     @Test
     fun vaultAccessAndSafOperations() = runBlocking {
-        assertTrue(vault.validateAccess())
-        assertNotNull(vault.vaultInfo.value)
+        assertEquals("Idefix test vault", vault.vault.value?.displayName)
 
-        val scanned = vault.scanMarkdownFiles(includeHidden = false)
+        val scanned = vault.scan(includeHidden = false)
         assertTrue(scanned.files.any { it.relativePath == projectPath })
         assertFalse(scanned.files.any { it.relativePath.startsWith(".hidden") })
-        val scannedHidden = vault.scanMarkdownFiles(includeHidden = true)
+        val scannedHidden = vault.scan(includeHidden = true)
         assertTrue(scannedHidden.files.any { it.relativePath.startsWith(".hidden") })
 
         val project = vault.resolve(projectPath)
@@ -135,17 +136,17 @@ class VaultIntegrationTest {
         vault.writeText(project, newContent)
         assertEquals(newContent, File(vaultDir, projectPath).readText())
 
-        val created = vault.createMarkdownFile(null, "Created", "seed")
-        assertEquals("Created.md", created.displayName)
+        val created = vault.createNote("", "Created", "seed")
+        assertEquals("Created.md", created.filename)
         assertEquals("seed", vault.readText(created))
         assertEquals("seed", File(vaultDir, "Created.md").readText())
 
-        val renamed = vault.renameFile(created, "Renamed.md")
-        assertEquals("Renamed.md", renamed.displayName)
+        val renamed = vault.rename(created, "Renamed.md")
+        assertEquals("Renamed.md", renamed.filename)
         assertNull(vault.resolve("Created.md"))
         assertNotNull(vault.resolve("Renamed.md"))
 
-        vault.deleteFile(renamed)
+        vault.delete(renamed)
         assertNull(vault.resolve("Renamed.md"))
         assertFalse(File(vaultDir, "Renamed.md").exists())
 
@@ -161,38 +162,38 @@ class VaultIntegrationTest {
         assertTrue("indexed=${result.indexed} failures=${result.failures}", result.indexed >= 8)
         assertEquals(0, result.failures.size)
 
-        val filenames = search.search("proj", SearchMode.FILENAME, false)
+        val filenames = search.search("proj", SearchMode.FILENAME)
         assertEquals(projectPath, filenames.results.first().relativePath)
 
-        val fullText = search.search("walrus", SearchMode.TEXT, false)
+        val fullText = search.search("walrus", SearchMode.TEXT)
         assertTrue(fullText.results.any { it.relativePath == projectPath && it.line == 3 })
 
-        val phrase = search.search("\"walrus dances\"", SearchMode.TEXT, false)
+        val phrase = search.search("\"walrus dances\"", SearchMode.TEXT)
         assertTrue(phrase.results.any { it.relativePath == projectPath })
 
-        val literal = search.search("walrus", SearchMode.LITERAL, false)
+        val literal = search.search("walrus", SearchMode.LITERAL)
         assertTrue(literal.results.any { it.relativePath == projectPath && it.line == 3 })
         assertTrue(literal.results.all { it.snippet != null })
 
-        val regex = search.search("walrus\\s+dances", SearchMode.REGEX, false)
+        val regex = search.search("walrus\\s+dances", SearchMode.REGEX)
         assertTrue(regex.results.any { it.relativePath == projectPath && it.line == 3 })
 
-        val invalidRegex = search.search("[broken", SearchMode.REGEX, false)
+        val invalidRegex = search.search("[broken", SearchMode.REGEX)
         assertNotNull(invalidRegex.error)
 
-        val unicode = search.search("Straße", SearchMode.TEXT, false)
+        val unicode = search.search("Straße", SearchMode.TEXT)
         assertTrue(unicode.results.any { it.relativePath == "Unicode.md" })
 
-        val hidden = search.search("walrus", SearchMode.TEXT, false)
+        val hidden = search.search("walrus", SearchMode.TEXT)
         assertFalse(hidden.results.any { it.relativePath.startsWith(".hidden") })
 
-        val duplicates = search.search("dup", SearchMode.FILENAME, false)
+        val duplicates = search.search("dup", SearchMode.FILENAME)
         assertEquals(setOf("Notes/Dup.md", "Other/Dup.md"), duplicates.results.map { it.relativePath }.toSet())
 
-        val large = search.search("unique-large-marker", SearchMode.LITERAL, false)
+        val large = search.search("unique-large-marker", SearchMode.LITERAL)
         assertTrue(large.results.any { it.relativePath == "Large.md" })
 
-        val empty = search.search("   ", SearchMode.TEXT, false)
+        val empty = search.search("   ", SearchMode.TEXT)
         assertTrue(empty.results.isEmpty())
         assertNull(empty.error)
     }
@@ -212,7 +213,7 @@ class VaultIntegrationTest {
         assertTrue(items[1].completed)
         assertEquals("Remember the milk.", items.first().body)
         assertEquals(
-            java.time.LocalDateTime.of(2026, 10, 30, 18, 0),
+            LocalDateTime.of(2026, 10, 30, 18, 0),
             items.first().due,
         )
         assertFalse(items.any { it.title.contains("fake task in code") })
@@ -227,37 +228,31 @@ class VaultIntegrationTest {
         val main = todos.loadLists().first { it.relativePath == "TODO.md" }
         val open = todos.loadTasks(main).first { it.title == "Open task" }
 
-        assertTrue(todos.setCompleted(main, open, true) is TodoUpdateResult.Success)
+        todos.setCompleted(main, open, true)
         val toggled = File(vaultDir, "TODO.md").readText()
         assertTrue(toggled.contains("- [x] Open task"))
         assertTrue(toggled.contains("  due: 2026-10-30 18:00"))
         assertTrue(toggled.contains("  Remember the milk."))
 
         val refreshed = todos.loadTasks(main).first { it.title == "Open task" }
-        val update = todos.updateTask(
+        todos.updateTask(
             main,
             refreshed,
             TodoDraft(
                 title = "Buy oat milk",
                 body = "Check the fridge.",
-                due = java.time.LocalDateTime.of(2026, 11, 1, 10, 30),
+                due = LocalDateTime.of(2026, 11, 1, 10, 30),
             ),
         )
-        assertTrue(update is TodoUpdateResult.Success)
         assertTrue(
             File(vaultDir, "TODO.md").readText()
                 .contains("- [x] Buy oat milk\n  due: 2026-11-01 10:30\n  Check the fridge."),
         )
 
-        assertTrue(
-            todos.addTask(
-                main,
-                TodoDraft("New todo", "New body", java.time.LocalDateTime.of(2026, 12, 24, 20, 0)),
-            ) is TodoUpdateResult.Success,
-        )
+        todos.addTask(main, TodoDraft("New todo", "New body", LocalDateTime.of(2026, 12, 24, 20, 0)))
         val added = todos.loadTasks(main).first { it.title == "New todo" }
         assertEquals("New body", added.body)
-        assertTrue(todos.deleteTask(main, added) is TodoUpdateResult.Success)
+        todos.deleteTask(main, added)
         assertFalse(todos.loadTasks(main).any { it.title == "New todo" })
     }
 
@@ -268,15 +263,14 @@ class VaultIntegrationTest {
         val task = todos.loadTasks(main).first { it.title == "Prepare plan" }
         val taskFile = File(vaultDir, "TODO.md")
         taskFile.writeText(taskFile.readText().replace("Prepare plan", "Renamed externally"))
-        val result = todos.setCompleted(main, task, true)
-        assertTrue(result is TodoUpdateResult.Conflict)
+        assertFailsWith<TodoConflictException> { todos.setCompleted(main, task, true) }
         assertTrue(taskFile.readText().contains("- [ ] Renamed externally"))
     }
 
     @Test
     fun creatingAListAddsTheTodoSuffix() = runBlocking {
         index.rebuild(false)
-        assertTrue(todos.createList("personal") is TodoUpdateResult.Success)
+        assertEquals("personal.TODO.md", todos.createList("personal").relativePath)
         assertTrue(File(vaultDir, "personal.TODO.md").exists())
         assertTrue(todos.loadLists().any { it.relativePath == "personal.TODO.md" })
     }
@@ -284,27 +278,27 @@ class VaultIntegrationTest {
     @Test
     fun externalChangesRenameAndDeletionAreReconciled() = runBlocking {
         index.rebuild(false)
-        val before = search.search("walrus", SearchMode.TEXT, false).results.first { it.relativePath == projectPath }
+        val before = search.search("walrus", SearchMode.TEXT).results.first { it.relativePath == projectPath }
         val oldId = before.fileId
 
         File(vaultDir, projectPath).writeText("# Project Plan\n\nA new narwhal paragraph.\n")
         index.reconcile(false)
-        val updated = search.search("narwhal", SearchMode.TEXT, false)
+        val updated = search.search("narwhal", SearchMode.TEXT)
         assertTrue(updated.results.any { it.relativePath == projectPath })
-        assertTrue(search.search("walrus dances", SearchMode.LITERAL, false).results.none {
+        assertTrue(search.search("walrus dances", SearchMode.LITERAL).results.none {
             it.relativePath == projectPath
         })
 
         val renamedFile = File(vaultDir, "Notes/Renamed Project.md")
         assertTrue(File(vaultDir, projectPath).renameTo(renamedFile))
         index.reconcile(false)
-        val renamed = search.search("renamed", SearchMode.FILENAME, false)
+        val renamed = search.search("renamed", SearchMode.FILENAME)
         assertTrue(renamed.results.any { it.relativePath == "Notes/Renamed Project.md" })
         assertEquals(oldId, renamed.results.first { it.relativePath == "Notes/Renamed Project.md" }.fileId)
 
         assertTrue(renamedFile.delete())
         index.reconcile(false)
-        assertTrue(search.search("renamed project", SearchMode.FILENAME, false).results.none {
+        assertTrue(search.search("renamed project", SearchMode.FILENAME).results.none {
             it.relativePath == "Notes/Renamed Project.md"
         })
     }
@@ -327,29 +321,115 @@ class VaultIntegrationTest {
     @Test
     fun indexCanBeRebuiltAfterDatabaseClear() = runBlocking {
         index.rebuild(false)
-        assertTrue(search.summary().fileCount > 0)
-        index.clearIndex()
-        assertEquals(0, search.summary().fileCount)
-        assertTrue(search.search("walrus", SearchMode.TEXT, false).results.isEmpty())
+        assertTrue(index.summary().fileCount > 0)
+        index.clear()
+        assertEquals(0, index.summary().fileCount)
+        assertTrue(search.search("walrus", SearchMode.TEXT).results.isEmpty())
         index.rebuild(false)
-        assertTrue(search.search("walrus", SearchMode.TEXT, false).results.isNotEmpty())
+        assertTrue(search.search("walrus", SearchMode.TEXT).results.isNotEmpty())
     }
 
     @Test
     fun recentHistoryAndPositionsPersist() = runBlocking {
         index.rebuild(false)
-        val file = vault.resolve(projectPath)!!
-        val id = search.fileIdForPath(projectPath)!!
-        recents.recordOpen(file, id, 3, 22)
-        val recent = recents.recentFiles.first().first()
-        assertEquals(projectPath, recent.relativePath)
-        assertEquals(3, recent.cursorLine)
-        recents.updatePosition(id, 4, 30, 77, 3)
-        val updated = recents.positionFor(id)!!
-        assertEquals(4, updated.cursorLine)
-        assertEquals(77, updated.scrollOffset)
+        val id = index.fileId(vault.resolve(projectPath)!!)!!
+        assertEquals(ReadingPosition(), recents.recordOpen(id))
+        recents.updatePosition(id, ReadingPosition(cursorOffset = 30, scrollOffset = 77))
+
+        assertEquals(projectPath, recents.recentFiles.first().single().relativePath)
+        assertEquals(ReadingPosition(30, 77), recents.recordOpen(id))
         recents.clearHistory()
         assertTrue(recents.recentFiles.first().isEmpty())
+    }
+
+    @Test
+    fun renamingANoteKeepsItsHistory() = runBlocking {
+        index.rebuild(false)
+        val project = vault.resolve(projectPath)!!
+        val id = index.fileId(project)!!
+        recents.recordOpen(id)
+
+        index.move(id, vault.rename(project, "Moved"))
+
+        assertEquals("Notes/Moved.md", recents.recentFiles.first().single().relativePath)
+        assertEquals("Notes/Moved.md", search.search("walrus dances", SearchMode.LITERAL).results.single().relativePath)
+    }
+
+    @Test
+    fun anUnreadableFolderKeepsItsNotesAndHistory() = runBlocking {
+        index.rebuild(false)
+        val before = index.summary().fileCount
+        recents.recordOpen(index.fileId(vault.resolve(projectPath)!!)!!)
+
+        TestDocumentsProvider.unreadableFolder = "Notes"
+        val result = index.reconcile(false)
+
+        assertEquals(1, result.failures.size)
+        assertEquals(0, result.removed)
+        assertEquals(before, index.summary().fileCount)
+        assertEquals(projectPath, recents.recentFiles.first().single().relativePath)
+    }
+
+    @Test
+    fun anUnreadableVaultFailsWithoutTouchingTheIndex() = runBlocking {
+        index.rebuild(false)
+        val before = index.summary().fileCount
+
+        TestDocumentsProvider.unreadableFolder = TestDocumentsProvider.ROOT_ID
+        index.reconcile(false)
+
+        assertTrue(index.state.value is IndexState.Failed)
+        assertEquals(before, index.summary().fileCount)
+    }
+
+    @Test
+    fun aProviderWithoutTruncationNeverLeavesOldBytesBehind() = runBlocking {
+        val project = vault.resolve(projectPath)!!
+        TestDocumentsProvider.supportsTruncation = false
+
+        assertFailsWith<FolderAccessException> { vault.writeText(project, "short") }
+
+        assertEquals(projectContent, File(vaultDir, projectPath).readText())
+    }
+
+    @Test
+    fun aRescanRequestedWhileIndexingIsNotDropped() = runBlocking {
+        launch { index.rebuild(includeHidden = false) }
+        launch { index.state.first { it.isRunning }; index.reconcile(includeHidden = true) }.join()
+
+        assertTrue(search.search("hidden walrus", SearchMode.LITERAL).results.isNotEmpty())
+    }
+
+    @Test
+    fun cancellingKeepsTheExistingIndex() = runBlocking {
+        index.rebuild(false)
+        val before = index.summary().fileCount
+        val run = launch { index.rebuild(false) }
+        index.state.first { it.isRunning }
+        index.cancel()
+        run.join()
+
+        assertEquals(IndexState.Cancelled, index.state.value)
+        assertEquals(before, index.summary().fileCount)
+    }
+
+    @Test
+    fun notesAreCreatedInsideFolders() = runBlocking {
+        val created = vault.createNote("Notes", "Plan", "seed")
+
+        assertEquals("Notes/Plan.md", created.relativePath)
+        assertEquals("seed", File(vaultDir, "Notes/Plan.md").readText())
+        assertEquals("Notes/Plan 2.md", vault.createNote("Notes", "Plan").relativePath)
+        assertFailsWith<FolderAccessException> { vault.createNote("Missing", "Plan") }
+    }
+
+    @Test
+    fun savingInTheAppDoesNotCauseARereadOnTheNextSync() = runBlocking {
+        index.rebuild(false)
+        val main = todos.loadLists().first()
+        todos.addTask(main, TodoDraft("Fresh"))
+
+        assertEquals(0, index.reconcile(false).indexed)
     }
 
     @Test
@@ -358,19 +438,29 @@ class VaultIntegrationTest {
         File(vaultDir, "Unreadable.md").writeText("this file cannot be opened")
         val result = index.rebuild(false)
         assertTrue(result.failures.any { it.contains("Unreadable.md") })
-        assertTrue(search.search("walrus", SearchMode.TEXT, false).results.isNotEmpty())
-        index.clearIndex()
-        assertTrue(search.summary().fileCount == 0)
+        assertTrue(search.search("walrus", SearchMode.TEXT).results.isNotEmpty())
+        index.clear()
+        assertTrue(index.summary().fileCount == 0)
     }
 
     @Test
     fun hiddenFoldersCanBeIncluded() = runBlocking {
         index.rebuild(true)
-        val hidden = search.search("hidden walrus", SearchMode.LITERAL, false)
+        val hidden = search.search("hidden walrus", SearchMode.LITERAL)
         assertTrue(hidden.results.any { it.relativePath.startsWith(".hidden") })
         index.rebuild(false)
-        assertTrue(search.search("hidden walrus", SearchMode.LITERAL, false).results.none {
+        assertTrue(search.search("hidden walrus", SearchMode.LITERAL).results.none {
             it.relativePath.startsWith(".hidden")
         })
+    }
+
+    private inline fun <reified T : Throwable> assertFailsWith(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            if (e is T) return
+            throw e
+        }
+        fail("Expected ${T::class.simpleName}")
     }
 }

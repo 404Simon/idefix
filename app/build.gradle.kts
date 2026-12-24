@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
 
@@ -47,6 +48,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    sourceSets {
+        listOf("test", "androidTest").forEach { getByName(it).kotlin.directories.add("src/sharedTest/java") }
+        getByName("androidTest").assets.directories.add("schemas")
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -62,7 +68,35 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+val fonts = configurations.create("fonts") { isTransitive = false }
+
+abstract class FontResources : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val fonts: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val directory = output.dir("font").get().asFile.apply { mkdirs() }
+        fonts.forEach { font ->
+            font.copyTo(directory.resolve("${font.name.substringBefore("[").lowercase()}.ttf"), overwrite = true)
+        }
+    }
+}
+
+val fontResources = tasks.register<FontResources>("fontResources") { fonts.from(configurations["fonts"]) }
+
+androidComponents.onVariants { variant ->
+    variant.sources.res?.addGeneratedSourceDirectory(fontResources, FontResources::output)
+}
+
 dependencies {
+    fonts(variantOf(libs.font.figtree) { artifactType("ttf") })
+    fonts(variantOf(libs.font.sofia) { artifactType("ttf") })
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -75,11 +109,10 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.core)
-    implementation(libs.androidx.compose.material.icons.extended)
 
-    implementation(libs.androidx.adaptive.layout)
-    implementation(libs.androidx.adaptive.navigation)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.serialization.core)
+    implementation(libs.lucide)
 
     implementation(libs.androidx.datastore.preferences)
 
@@ -103,7 +136,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.espresso)
     androidTestImplementation(libs.kotlinx.coroutines.test)
-    androidTestImplementation(libs.androidx.room.runtime)
+    androidTestImplementation(libs.androidx.room.testing)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

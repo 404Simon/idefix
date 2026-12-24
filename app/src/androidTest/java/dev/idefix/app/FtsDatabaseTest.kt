@@ -10,7 +10,6 @@ import dev.idefix.app.domain.model.SNIPPET_HIGHLIGHT_START
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -35,7 +34,7 @@ class FtsDatabaseTest {
 
     @Test
     fun fts5IsAvailableAndReturnsRankedSnippets() = runBlocking {
-        val file = insertFile("notes/Walrus.md", "Walrus.md")
+        val file = insertFile("notes/Walrus.md")
         db.ftsDao().insert(
             file,
             "Walrus.md",
@@ -44,14 +43,14 @@ class FtsDatabaseTest {
         )
         val hits = db.ftsDao().search("\"walrus\"", 10)
         assertEquals(1, hits.size)
-        assertEquals(file, hits.single().fileId)
+        assertEquals(file, hits.single().file.id)
         assertTrue(hits.single().snippet.contains(SNIPPET_HIGHLIGHT_START))
         assertTrue(hits.single().snippet.contains(SNIPPET_HIGHLIGHT_END))
     }
 
     @Test
     fun multipleTermsAndPhrasesWork() = runBlocking {
-        val file = insertFile("a.md", "a.md")
+        val file = insertFile("a.md")
         db.ftsDao().insert(file, "a.md", "a.md", "alpha beta gamma\nbeta alpha")
         assertEquals(1, db.ftsDao().search("\"alpha\" \"beta\"", 10).size)
         assertEquals(1, db.ftsDao().search("\"alpha beta\"", 10).size)
@@ -60,7 +59,7 @@ class FtsDatabaseTest {
 
     @Test
     fun updateReplacesOldRow() = runBlocking {
-        val file = insertFile("a.md", "a.md")
+        val file = insertFile("a.md")
         db.ftsDao().insert(file, "a.md", "a.md", "old text")
         db.ftsDao().delete(file)
         db.ftsDao().insert(file, "a.md", "a.md", "new text")
@@ -71,19 +70,19 @@ class FtsDatabaseTest {
 
     @Test
     fun contentPagingReturnsFilesAndUris() = runBlocking {
-        val first = insertFile("one.md", "one.md")
-        val second = insertFile("two.md", "two.md")
+        val first = insertFile("one.md")
+        val second = insertFile("two.md")
         db.ftsDao().insert(first, "one.md", "one.md", "first")
         db.ftsDao().insert(second, "two.md", "two.md", "second")
         val page = db.ftsDao().contentPage(0, 10)
         assertEquals(2, page.size)
-        assertTrue(page.all { it.uri.startsWith("content://test/") })
+        assertTrue(page.all { it.file.uri.startsWith("content://test/") })
         assertEquals("first", page.first().content)
     }
 
     @Test
     fun deletingFromFtsRemovesSearchHits() = runBlocking {
-        val file = insertFile("a.md", "a.md")
+        val file = insertFile("a.md")
         db.ftsDao().insert(file, "a.md", "a.md", "find me")
         assertEquals(1, db.ftsDao().search("\"find\"", 10).size)
         db.ftsDao().delete(file)
@@ -92,26 +91,31 @@ class FtsDatabaseTest {
 
     @Test
     fun unicodeContentIsSearchable() = runBlocking {
-        val file = insertFile("u.md", "Überblick.md")
+        val file = insertFile("u.md")
         db.ftsDao().insert(file, "Überblick.md", "u.md", "Der Überblick über die Straße")
         assertEquals(1, db.ftsDao().search("\"überblick\"", 10).size)
     }
 
-    private suspend fun insertFile(path: String, name: String): Long {
+    @Test
+    fun hitsAreRankedAndLimited() = runBlocking {
+        repeat(3) { number ->
+            val id = insertFile("$number.md")
+            db.ftsDao().insert(id, "$number.md", "$number.md", "walrus ".repeat(number + 1) + "filler ".repeat(20))
+        }
+        assertEquals(listOf("2.md", "1.md"), db.ftsDao().search("\"walrus\"", 2).map { it.file.relativePath })
+    }
+
+    private suspend fun insertFile(path: String): Long {
         val id = db.fileDao().insert(
             FileEntity(
-                documentUri = "content://test/${path.hashCode()}",
-                documentId = path,
+                uri = "content://test/${path.hashCode()}",
                 relativePath = path,
-                filename = name,
                 lastModified = 1L,
                 size = 10L,
                 fingerprint = "hash-$path",
-                indexStatus = "ok",
             ),
         )
         assertTrue(id > 0)
-        assertNotNull(db.fileDao().getById(id))
         return id
     }
 }

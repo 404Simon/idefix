@@ -2,110 +2,67 @@ package dev.idefix.app.data.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.idefix.app.domain.model.AppSettings
-import dev.idefix.app.domain.model.SearchMode
-import dev.idefix.app.domain.model.ThemeMode
 import dev.idefix.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import java.io.IOException
 
-private val Context.idefixSettings: DataStore<Preferences> by preferencesDataStore(name = "idefix_settings")
+private val Context.idefixSettings: DataStore<Preferences> by preferencesDataStore(
+    name = "idefix_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
+
+private val VAULT_URI = stringPreferencesKey("vault_uri")
+private val LECTURE_URI = stringPreferencesKey("lecture_uri")
+private val THEME = stringPreferencesKey("theme")
+private val INCLUDE_HIDDEN = booleanPreferencesKey("include_hidden")
+private val CASE_SENSITIVE = booleanPreferencesKey("case_sensitive")
+private val LAST_SEARCH_MODE = stringPreferencesKey("last_search_mode")
 
 class DataStoreSettingsRepository(context: Context) : SettingsRepository {
 
     private val dataStore = context.applicationContext.idefixSettings
 
-    private object Keys {
-        val vaultUri = stringPreferencesKey("vault_uri")
-        val vaultName = stringPreferencesKey("vault_name")
-        val lectureUri = stringPreferencesKey("lecture_uri")
-        val lectureName = stringPreferencesKey("lecture_name")
-        val theme = stringPreferencesKey("theme")
-        val includeHidden = booleanPreferencesKey("include_hidden")
-        val caseSensitive = booleanPreferencesKey("case_sensitive")
-        val dynamicColor = booleanPreferencesKey("dynamic_color")
-        val lastSearchMode = stringPreferencesKey("last_search_mode")
-        val recentLimit = intPreferencesKey("recent_limit")
+    override val settings: Flow<AppSettings> = dataStore.data.map { it.toSettings() }.distinctUntilChanged()
+
+    override suspend fun update(transform: (AppSettings) -> AppSettings) {
+        dataStore.edit { it.write(transform(it.toSettings())) }
     }
 
-    override val settings: Flow<AppSettings> = dataStore.data
-        .catch { error ->
-            if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw error
-        }
-        .map { prefs ->
-            AppSettings(
-                vaultUri = prefs[Keys.vaultUri],
-                vaultName = prefs[Keys.vaultName],
-                lectureUri = prefs[Keys.lectureUri],
-                lectureName = prefs[Keys.lectureName],
-                themeMode = ThemeMode.fromStorage(prefs[Keys.theme]),
-                includeHidden = prefs[Keys.includeHidden] ?: false,
-                caseSensitiveSearch = prefs[Keys.caseSensitive] ?: false,
-                dynamicColor = prefs[Keys.dynamicColor] ?: true,
-                lastSearchMode = SearchMode.fromStorage(prefs[Keys.lastSearchMode]),
-                recentLimit = (prefs[Keys.recentLimit] ?: 50).coerceIn(10, 200),
-            )
-        }
-        .distinctUntilChanged()
-
-    override suspend fun setVault(uri: String, displayName: String) {
-        dataStore.edit {
-            it[Keys.vaultUri] = uri
-            it[Keys.vaultName] = displayName
-        }
+    private fun Preferences.toSettings(): AppSettings {
+        val defaults = AppSettings()
+        return AppSettings(
+            vaultUri = this[VAULT_URI],
+            lectureUri = this[LECTURE_URI],
+            theme = enumOr(this[THEME], defaults.theme),
+            includeHidden = this[INCLUDE_HIDDEN] ?: defaults.includeHidden,
+            caseSensitiveSearch = this[CASE_SENSITIVE] ?: defaults.caseSensitiveSearch,
+            lastSearchMode = enumOr(this[LAST_SEARCH_MODE], defaults.lastSearchMode),
+        )
     }
 
-    override suspend fun clearVault() {
-        dataStore.edit {
-            it.remove(Keys.vaultUri)
-            it.remove(Keys.vaultName)
-        }
+    private fun MutablePreferences.write(settings: AppSettings) {
+        setOrRemove(VAULT_URI, settings.vaultUri)
+        setOrRemove(LECTURE_URI, settings.lectureUri)
+        this[THEME] = settings.theme.name
+        this[INCLUDE_HIDDEN] = settings.includeHidden
+        this[CASE_SENSITIVE] = settings.caseSensitiveSearch
+        this[LAST_SEARCH_MODE] = settings.lastSearchMode.name
     }
 
-    override suspend fun setLecture(uri: String, displayName: String) {
-        dataStore.edit {
-            it[Keys.lectureUri] = uri
-            it[Keys.lectureName] = displayName
-        }
+    private fun MutablePreferences.setOrRemove(key: Preferences.Key<String>, value: String?) {
+        if (value == null) remove(key) else this[key] = value
     }
 
-    override suspend fun clearLecture() {
-        dataStore.edit {
-            it.remove(Keys.lectureUri)
-            it.remove(Keys.lectureName)
-        }
-    }
-
-    override suspend fun setTheme(mode: ThemeMode) {
-        dataStore.edit { it[Keys.theme] = mode.name }
-    }
-
-    override suspend fun setIncludeHidden(enabled: Boolean) {
-        dataStore.edit { it[Keys.includeHidden] = enabled }
-    }
-
-    override suspend fun setCaseSensitive(enabled: Boolean) {
-        dataStore.edit { it[Keys.caseSensitive] = enabled }
-    }
-
-    override suspend fun setDynamicColor(enabled: Boolean) {
-        dataStore.edit { it[Keys.dynamicColor] = enabled }
-    }
-
-    override suspend fun setLastSearchMode(mode: SearchMode) {
-        dataStore.edit { it[Keys.lastSearchMode] = mode.name }
-    }
-
-    override suspend fun setRecentLimit(limit: Int) {
-        dataStore.edit { it[Keys.recentLimit] = limit.coerceIn(10, 200) }
-    }
+    private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
+        enumValues<T>().firstOrNull { it.name == name } ?: default
 }

@@ -1,30 +1,15 @@
 package dev.idefix.app.domain.model
 
-enum class IndexPhase {
-    SCANNING,
-    READING,
-    FINALISING,
-    CANCELLED,
-}
-
 sealed interface IndexState {
     data object Idle : IndexState
 
     data class Running(
-        val phase: IndexPhase,
-        val discovered: Int = 0,
         val processed: Int = 0,
-        val indexed: Int = 0,
-        val failures: Int = 0,
+        val total: Int? = null,
         val currentPath: String? = null,
     ) : IndexState
 
-    data class Ready(
-        val fileCount: Int,
-        val lastIndexedAt: Long,
-        val failures: Int = 0,
-        val message: String? = null,
-    ) : IndexState
+    data object Ready : IndexState
 
     data class Failed(val message: String) : IndexState
 
@@ -34,14 +19,18 @@ sealed interface IndexState {
 }
 
 data class IndexSummary(
-    val fileCount: Int,
-    val lastIndexedAt: Long?,
-    val failedCount: Int,
+    val fileCount: Int = 0,
+    val lastIndexedAt: Long? = null,
+    val failedCount: Int = 0,
 )
 
 data class IndexResult(
-    val indexed: Int,
-    val removed: Int,
-    val failures: List<String>,
-    val cancelled: Boolean = false,
+    val indexed: Int = 0,
+    val removed: Int = 0,
+    val failures: List<String> = emptyList(),
+)
+
+data class ScanResult(
+    val files: List<VaultFile>,
+    val unreadableFolders: Map<String, String> = emptyMap(),
 )

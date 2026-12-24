@@ -17,6 +17,18 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                ivy("https://raw.githubusercontent.com/google/fonts") {
+                    patternLayout { artifact("[revision]/ofl/[organisation]/[module].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter {
+                includeGroup("figtree")
+                includeGroup("sofiasansextracondensed")
+            }
+        }
     }
 }
 

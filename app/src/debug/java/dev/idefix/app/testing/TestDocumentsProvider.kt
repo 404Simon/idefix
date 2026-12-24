@@ -10,16 +10,10 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import androidx.core.os.BundleCompat
 import java.io.File
 import java.io.FileNotFoundException
 
-/**
- * Debug-only SAF-shaped provider. It deliberately extends ContentProvider rather
- * than DocumentsProvider: Android only allows real DocumentsProviders to be
- * installed by the system document UI (MANAGE_DOCUMENTS), while the app under test
- * needs a provider it can install itself. All DocumentsContract query/open/call
- * paths used by [dev.idefix.app.data.vault.SafVaultRepository] are implemented.
- */
 class TestDocumentsProvider : ContentProvider() {
 
     companion object {
@@ -35,10 +29,18 @@ class TestDocumentsProvider : ContentProvider() {
             Document.COLUMN_FLAGS,
         )
 
+        @Volatile
+        var unreadableFolder: String? = null
+
+        @Volatile
+        var supportsTruncation = true
+
         fun vaultDir(context: Context): File =
             File(context.cacheDir, "idefix-test-vault").apply { mkdirs() }
 
         fun reset(context: Context) {
+            unreadableFolder = null
+            supportsTruncation = true
             val dir = vaultDir(context)
             dir.deleteRecursively()
             dir.mkdirs()
@@ -88,7 +90,9 @@ class TestDocumentsProvider : ContentProvider() {
         val columns = projection ?: defaultProjection
         val cursor = MatrixCursor(columns)
         if (isChildrenUri(uri)) {
-            val parent = fileFor(documentIdFromUri(uri))
+            val parentId = documentIdFromUri(uri)
+            if (parentId == unreadableFolder) throw SecurityException("Simulated unreadable folder")
+            val parent = fileFor(parentId)
             if (!parent.isDirectory) throw FileNotFoundException(parent.path)
             parent.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { addRow(cursor, it, columns) }
         } else {
@@ -103,9 +107,11 @@ class TestDocumentsProvider : ContentProvider() {
         val file = fileFor(documentIdFromUri(uri))
         if (file.name == "Unreadable.md") throw SecurityException("Simulated unreadable document")
         if (!file.exists()) throw FileNotFoundException(file.path)
+        if (mode == "wt" && !supportsTruncation) throw UnsupportedOperationException("Simulated missing truncation")
         val flags = when (mode) {
             "r" -> ParcelFileDescriptor.MODE_READ_ONLY
-            "w", "wt" -> ParcelFileDescriptor.MODE_WRITE_ONLY or
+            "w" -> ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE
+            "wt" -> ParcelFileDescriptor.MODE_WRITE_ONLY or
                 ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
             "wa" -> ParcelFileDescriptor.MODE_WRITE_ONLY or
                 ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_APPEND
@@ -119,7 +125,7 @@ class TestDocumentsProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         when (method) {
             "android:createDocument" -> {
-                val parentUri = extras?.getParcelable("uri", Uri::class.java)
+                val parentUri = extras?.let { BundleCompat.getParcelable(it, "uri", Uri::class.java) }
                     ?: throw IllegalArgumentException("Missing parent URI")
                 val mime = extras.getString(Document.COLUMN_MIME_TYPE) ?: "application/octet-stream"
                 val name = extras.getString(Document.COLUMN_DISPLAY_NAME)
@@ -131,7 +137,7 @@ class TestDocumentsProvider : ContentProvider() {
             }
 
             "android:renameDocument" -> {
-                val uri = extras?.getParcelable("uri", Uri::class.java)
+                val uri = extras?.let { BundleCompat.getParcelable(it, "uri", Uri::class.java) }
                     ?: throw IllegalArgumentException("Missing document URI")
                 val name = extras.getString(Document.COLUMN_DISPLAY_NAME)
                     ?: throw IllegalArgumentException("Missing display name")
@@ -140,7 +146,7 @@ class TestDocumentsProvider : ContentProvider() {
             }
 
             "android:deleteDocument" -> {
-                val uri = extras?.getParcelable("uri", Uri::class.java)
+                val uri = extras?.let { BundleCompat.getParcelable(it, "uri", Uri::class.java) }
                     ?: throw IllegalArgumentException("Missing document URI")
                 deleteDocument(documentIdFromUri(uri))
                 return Bundle.EMPTY

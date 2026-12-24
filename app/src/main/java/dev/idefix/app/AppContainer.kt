@@ -18,31 +18,15 @@ import dev.idefix.app.domain.repository.TodoRepository
 import dev.idefix.app.domain.repository.VaultRepository
 import dev.idefix.app.sync.SyncCoordinator
 
-/** Manual dependency container. One instance per application process. */
 class AppContainer(context: Context) {
+    private val database = IdefixDatabase.build(context)
     val settings: SettingsRepository = DataStoreSettingsRepository(context)
-    val database: IdefixDatabase = IdefixDatabase.build(context)
-    val syncCoordinator = SyncCoordinator()
-    val vaultRepository: VaultRepository = SafVaultRepository(context, settings)
-    val lectureRepository: LectureRepository = SafLectureRepository(context, settings)
-    val indexRepository: IndexRepository = DefaultIndexRepository(
-        database = database,
-        vaultRepository = vaultRepository,
-        syncCoordinator = syncCoordinator,
-    )
-    val searchRepository: SearchRepository = DefaultSearchRepository(
-        fileDao = database.fileDao(),
-        ftsDao = database.ftsDao(),
-    )
-    val todoRepository: TodoRepository = DefaultTodoRepository(
-        searchRepository = searchRepository,
-        ftsDao = database.ftsDao(),
-        vaultRepository = vaultRepository,
-        indexRepository = indexRepository,
-        syncCoordinator = syncCoordinator,
-    )
-    val recentFilesRepository: RecentFilesRepository = DefaultRecentFilesRepository(database.recentDao())
-    fun updateRecentLimit(limit: Int) {
-        recentFilesRepository.setLimit(limit)
-    }
+    val messages = Messages()
+    val sync = SyncCoordinator()
+    val vault: VaultRepository = SafVaultRepository(context)
+    val lectures: LectureRepository = SafLectureRepository(context)
+    val index: IndexRepository = DefaultIndexRepository(database, vault, sync)
+    val search: SearchRepository = DefaultSearchRepository(database.fileDao(), database.ftsDao(), index)
+    val todos: TodoRepository = DefaultTodoRepository(search, database.ftsDao(), vault, index)
+    val recents: RecentFilesRepository = DefaultRecentFilesRepository(database.recentDao())
 }

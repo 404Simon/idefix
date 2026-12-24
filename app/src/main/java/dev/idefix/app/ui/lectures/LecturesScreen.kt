@@ -1,56 +1,29 @@
 package dev.idefix.app.ui.lectures
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.text.format.Formatter
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.outlined.Audiotrack
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,635 +31,254 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.ExternalLink
+import com.composables.icons.lucide.File
+import com.composables.icons.lucide.FileArchive
+import com.composables.icons.lucide.FileCode
+import com.composables.icons.lucide.FileImage
+import com.composables.icons.lucide.FileMusic
+import com.composables.icons.lucide.FilePlay
+import com.composables.icons.lucide.FileText
+import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.FolderOpen
+import com.composables.icons.lucide.GraduationCap
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.SearchX
 import dev.idefix.app.domain.model.LectureEntry
 import dev.idefix.app.domain.model.LectureEntryKind
+import dev.idefix.app.ui.components.ButtonStyle
 import dev.idefix.app.ui.components.EmptyState
 import dev.idefix.app.ui.components.ErrorState
+import dev.idefix.app.ui.components.IconAction
+import dev.idefix.app.ui.components.Line
+import dev.idefix.app.ui.components.ListDetail
+import dev.idefix.app.ui.components.ListRow
 import dev.idefix.app.ui.components.LoadingState
+import dev.idefix.app.ui.components.LocalWide
+import dev.idefix.app.ui.components.Page
+import dev.idefix.app.ui.components.Pill
 import dev.idefix.app.ui.components.SearchField
-import dev.idefix.app.ui.components.SectionLabel
+import dev.idefix.app.ui.components.bleed
+import dev.idefix.app.ui.components.count
+import dev.idefix.app.ui.components.facts
+import dev.idefix.app.ui.components.pressable
 import dev.idefix.app.ui.components.relativeTime
-import dev.idefix.app.ui.theme.MonoStyle
+import dev.idefix.app.ui.components.rememberDetail
+import dev.idefix.app.ui.components.wide
+import dev.idefix.app.ui.theme.LocalPalette
+import dev.idefix.app.ui.theme.Mono
+import dev.idefix.app.ui.theme.Toned
+import dev.idefix.app.ui.theme.poster
+import dev.idefix.app.util.MarkdownLines
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val FILTER_THRESHOLD = 8
+
 @Composable
 fun LecturesScreen(
     state: LecturesUiState,
-    configured: Boolean,
-    twoPane: Boolean,
-    onChooseFolder: () -> Unit,
-    onOpenExternal: (LectureEntry) -> Unit,
     viewModel: LecturesViewModel,
-    modifier: Modifier = Modifier,
-) {
-    val viewer = state.viewer
-    if (viewer != null) {
-        LectureViewerScreen(
-            viewer = viewer,
-            onBack = viewModel::closeViewer,
-            onRetry = viewModel::retryViewer,
-            onOpenExternal = { onOpenExternal(viewer.entry) },
-            modifier = modifier,
-        )
-        return
-    }
-
-    BackHandler(enabled = state.canGoBack) { viewModel.goBack() }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            navigationIcon = {
-                if (state.canGoBack) {
-                    IconButton(onClick = viewModel::goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            },
-            title = {
-                Column {
-                    Text(
-                        text = state.currentFolder?.name ?: "Lectures",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = when {
-                            state.currentFolder != null ->
-                                "${state.entries.size} items · ${state.lecture?.displayName ?: "Lectures"}"
-
-                            state.lecture != null ->
-                                "${state.rootFolders.size} folders · ${state.lecture.displayName}"
-
-                            else -> "Not set up"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
-            actions = {
-                IconButton(onClick = viewModel::refresh) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh lectures")
-                }
-                IconButton(onClick = onChooseFolder) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = "Choose lectures folder")
-                }
-            },
-            windowInsets = WindowInsets(0),
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        )
-
-        if (state.lecture == null) {
-            EmptyState(
-                icon = Icons.Outlined.School,
-                title = if (configured) "Lectures folder unavailable" else "Set up lectures",
-                message = if (configured) {
-                    "The permission for the lectures folder is no longer available. Select the folder again."
-                } else {
-                    "Select a separate folder with your lecture material, for example the local copy of ~/Vorlesungen. Every subfolder becomes a lecture."
-                },
-                actionLabel = "Choose lectures folder",
-                onAction = onChooseFolder,
-                modifier = Modifier.fillMaxSize(),
-            )
-            return
-        }
-
-        if (twoPane) {
-            Row(Modifier.fillMaxSize()) {
-                RootPane(
-                    state = state,
-                    selectedDocumentId = state.selectedLecture?.documentId,
-                    showHeader = true,
-                    onSelect = viewModel::selectLecture,
-                    onChooseFolder = onChooseFolder,
-                    onRefresh = viewModel::refresh,
-                    modifier = Modifier
-                        .widthIn(min = 260.dp, max = 340.dp)
-                        .fillMaxHeight(),
-                )
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                if (state.currentFolder == null) {
-                    EmptyState(
-                        icon = Icons.Outlined.School,
-                        title = "Select a lecture",
-                        message = "Choose a lecture on the left to browse its PDFs and code.",
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    BrowserPane(
-                        state = state,
-                        onBreadcrumb = viewModel::openBreadcrumb,
-                        onOpenFolder = viewModel::openFolder,
-                        onOpenText = viewModel::openText,
-                        onOpenExternal = onOpenExternal,
-                        onRetry = viewModel::refresh,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        } else if (state.currentFolder == null) {
-            RootPane(
-                state = state,
-                selectedDocumentId = null,
-                showHeader = false,
-                onSelect = viewModel::selectLecture,
-                onChooseFolder = onChooseFolder,
-                onRefresh = viewModel::refresh,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            BrowserPane(
-                state = state,
-                onBreadcrumb = viewModel::openBreadcrumb,
-                onOpenFolder = viewModel::openFolder,
-                onOpenText = viewModel::openText,
-                onOpenExternal = onOpenExternal,
-                onRetry = viewModel::refresh,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun RootPane(
-    state: LecturesUiState,
-    selectedDocumentId: String?,
-    showHeader: Boolean,
-    onSelect: (LectureEntry) -> Unit,
+    configured: Boolean,
+    available: Boolean,
     onChooseFolder: () -> Unit,
-    onRefresh: () -> Unit,
-    modifier: Modifier = Modifier,
+    onMessage: (String) -> Unit,
+    actions: @Composable RowScope.() -> Unit,
 ) {
-    when {
-        state.isLoadingFolders && state.rootFolders.isEmpty() -> {
-            LoadingState("Reading lecture folders…", modifier)
-        }
-
-        state.error != null && state.rootFolders.isEmpty() -> {
-            ErrorState(
-                message = state.error,
-                onRetry = onRefresh,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-
-        state.rootFolders.isEmpty() -> {
-            EmptyState(
-                icon = Icons.Outlined.School,
-                title = "No lecture folders",
-                message = "Add subfolders to ${state.lecture?.displayName ?: "the lectures folder"}, sync them, then refresh.",
-                actionLabel = "Choose another folder",
-                onAction = onChooseFolder,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-
-        else -> {
-            LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
+    val context = LocalContext.current
+    val openExternally = { entry: LectureEntry -> context.view(entry, onMessage) }
+    ListDetail(
+        detailOpen = state.path.isNotEmpty(),
+        onBack = { if (state.viewer == null) viewModel.goBack() else viewModel.closeViewer() },
+        backClosesDetail = state.path.size == 1 && state.viewer == null,
+        list = {
+            Page(
+                "Lectures",
+                meta = if (available) count(state.lectures.size, "lecture") else null,
+                refreshing = state.isLoading && state.lectures.isNotEmpty(),
+                onRefresh = viewModel::refresh,
+                columns = GridCells.Adaptive(150.dp),
+                actions = actions,
             ) {
-                if (showHeader) {
-                    item {
-                        SectionLabel(
-                            text = "Lecture folders",
-                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp),
-                        )
+                when {
+                    !available -> wide { FolderPrompt(configured, onChooseFolder) }
+                    state.lectures.isNotEmpty() -> items(state.lectures, key = { it.uri }) { lecture ->
+                        val selected = LocalWide.current && lecture.uri == state.path.firstOrNull()?.uri
+                        LectureTile(lecture, selected, Modifier.animateItem()) { viewModel.openLecture(lecture) }
                     }
-                }
-                items(state.rootFolders, key = { it.documentId }) { folder ->
-                    LectureFolderRow(
-                        folder = folder,
-                        selected = folder.documentId == selectedDocumentId,
-                        onClick = { onSelect(folder) },
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 60.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrowserPane(
-    state: LecturesUiState,
-    onBreadcrumb: (Int) -> Unit,
-    onOpenFolder: (LectureEntry) -> Unit,
-    onOpenText: (LectureEntry) -> Unit,
-    onOpenExternal: (LectureEntry) -> Unit,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var query by remember(state.currentFolder?.documentId) { mutableStateOf("") }
-    val focusRequester = remember { FocusRequester() }
-    val visibleEntries = remember(state.entries, query) {
-        if (query.isBlank()) {
-            state.entries
-        } else {
-            state.entries.filter {
-                it.name.contains(query, ignoreCase = true) ||
-                    it.relativePath.contains(query, ignoreCase = true)
-            }
-        }
-    }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        BreadcrumbBar(
-            stack = state.folderStack,
-            onClick = onBreadcrumb,
-        )
-        if (query.isNotBlank() || state.entries.size >= 8) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                SearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    onSubmit = {},
-                    onClear = { query = "" },
-                    focusRequester = focusRequester,
-                    placeholder = "Filter in ${state.currentFolder?.name ?: "folder"}…",
-                )
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-        when {
-            state.isLoadingEntries && state.entries.isEmpty() -> {
-                LoadingState("Reading ${state.currentFolder?.name ?: "folder"}…", Modifier.fillMaxWidth())
-            }
-
-            state.error != null -> {
-                ErrorState(
-                    message = state.error,
-                    onRetry = onRetry,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            visibleEntries.isEmpty() -> {
-                EmptyState(
-                    icon = Icons.Outlined.FolderOpen,
-                    title = if (query.isBlank()) "Empty folder" else "No matches",
-                    message = if (query.isBlank()) {
-                        "This folder has no files or subfolders."
-                    } else {
-                        "Try a shorter filter."
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                ) {
-                    items(visibleEntries, key = { it.documentId }) { entry ->
-                        LectureEntryRow(
-                            entry = entry,
-                            onClick = {
-                                when {
-                                    entry.isDirectory -> onOpenFolder(entry)
-                                    entry.kind.isText -> onOpenText(entry)
-                                    else -> onOpenExternal(entry)
-                                }
-                            },
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 60.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        )
+                    state.isLoading -> wide { LoadingState() }
+                    state.error != null -> wide { ErrorState(state.error, onRetry = viewModel::refresh) }
+                    else -> wide {
+                        EmptyState(Lucide.GraduationCap, "No lectures", "Every subfolder of the lectures folder is one lecture.")
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun BreadcrumbBar(
-    stack: List<LectureEntry>,
-    onClick: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        stack.forEachIndexed { index, folder ->
-            if (index == stack.lastIndex) {
-                Text(
-                    text = folder.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
+        },
+        detail = {
+            val path = rememberDetail(state.path.takeIf { it.isNotEmpty() })
+            if (path == null) {
+                EmptyState(Lucide.GraduationCap, "Select a lecture", "Its folders and files open here.")
             } else {
-                Text(
-                    text = folder.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onClick(index) }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Toned(path.first().name) {
+                    if (state.viewer != null) {
+                        TextViewer(state.viewer, viewModel::closeViewer, { viewModel.openText(state.viewer.entry) }) {
+                            openExternally(state.viewer.entry)
+                        }
+                    } else {
+                        FolderPage(path, state, viewModel, openExternally)
+                    }
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
-private fun LectureFolderRow(
-    folder: LectureEntry,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        EntryIcon(kind = LectureEntryKind.DIRECTORY)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = folder.name,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = folder.lastModified?.let { "Folder · ${relativeTime(it)}" } ?: "Folder",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Icon(
-            imageVector = Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+private fun FolderPrompt(configured: Boolean, onChooseFolder: () -> Unit) = EmptyState(
+    Lucide.GraduationCap,
+    if (configured) "Folder unavailable" else "Set up lectures",
+    if (configured) {
+        "Android no longer grants access to the lectures folder. Select it again."
+    } else {
+        "Select the folder with your lecture material. Every subfolder becomes a lecture."
+    },
+) { Pill("Choose folder", onChooseFolder, icon = Lucide.FolderOpen) }
 
 @Composable
-private fun LectureEntryRow(
-    entry: LectureEntry,
-    onClick: () -> Unit,
-) {
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        EntryIcon(kind = entry.kind)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = entrySubtitle(entry, context),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        if (entry.isDirectory) {
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EntryIcon(kind: LectureEntryKind) {
-    val tint = when (kind) {
-        LectureEntryKind.DIRECTORY -> MaterialTheme.colorScheme.primary
-        LectureEntryKind.PDF -> MaterialTheme.colorScheme.error
-        LectureEntryKind.CODE -> MaterialTheme.colorScheme.tertiary
-        LectureEntryKind.TEXT -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(tint.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = iconFor(kind),
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = tint,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LectureViewerScreen(
-    viewer: LectureViewerState,
-    onBack: () -> Unit,
-    onRetry: () -> Unit,
-    onOpenExternal: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BackHandler(onBack = onBack)
-    Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-            },
-            title = {
-                Column {
-                    Text(
-                        text = viewer.entry.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = viewer.entry.relativePath,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
-            actions = {
-                IconButton(onClick = onOpenExternal) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open with another app")
-                }
-            },
-            windowInsets = WindowInsets(0),
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        )
-
-        when {
-            viewer.isLoading -> LoadingState("Opening ${viewer.entry.name}…")
-            viewer.error != null -> ErrorState(
-                message = viewer.error,
-                onRetry = onRetry,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            viewer.content != null -> {
-                CodeViewer(
-                    content = viewer.content,
-                    entry = viewer.entry,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            else -> LoadingState("Opening ${viewer.entry.name}…")
-        }
-    }
-}
-
-@Composable
-private fun CodeViewer(
-    content: String,
-    entry: LectureEntry,
-    modifier: Modifier = Modifier,
-) {
-    val horizontal = rememberScrollState()
-    val vertical = rememberScrollState()
-    Column(modifier = modifier.fillMaxSize()) {
+private fun LectureTile(lecture: LectureEntry, selected: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    Toned(lecture.name) {
+        val palette = LocalPalette.current
+        val shape = RoundedCornerShape(18.dp)
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                .horizontalScroll(horizontal),
+            modifier.padding(bottom = 10.dp).pressable(shape, onClick = onClick)
+                .fillMaxWidth().height(112.dp).background(palette.tile)
+                .border(2.dp, if (selected) palette.primary else Color.Transparent, shape)
+                .padding(14.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(vertical)
-                    .padding(14.dp),
-            ) {
-                SelectionContainer {
-                    Text(
-                        text = content,
-                        style = MonoStyle,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+            Text(lecture.name, style = poster(26.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+@Composable
+private fun FolderPage(
+    path: List<LectureEntry>,
+    state: LecturesUiState,
+    viewModel: LecturesViewModel,
+    onOpenExternally: (LectureEntry) -> Unit,
+) {
+    val folder = path.last()
+    val context = LocalContext.current
+    var filter by remember(folder.uri) { mutableStateOf("") }
+    val entries = state.entries.filter { it.name.contains(filter.trim(), ignoreCase = true) }
+    Page(
+        folder.name,
+        meta = if (state.isLoading) null else count(state.entries.size, "item"),
+        onBack = if (LocalWide.current && path.size == 1) null else viewModel::goBack,
+        refreshing = state.isLoading && state.entries.isNotEmpty(),
+        onRefresh = viewModel::refresh,
+    ) {
+        if (path.size > 1) wide { Breadcrumbs(path, viewModel::openBreadcrumb) }
+        if (state.entries.size >= FILTER_THRESHOLD) {
+            wide {
+                SearchField(
+                    filter,
+                    "Filter ${folder.name}",
+                    {
+                        filter = it
+                        it
+                    },
+                    { filter = "" },
+                    Modifier.padding(bottom = 10.dp),
+                )
             }
         }
-        ViewerStatusBar(
-            entry = entry,
-            content = content,
-            isLoading = false,
-        )
+        when {
+            state.error != null -> wide { ErrorState(state.error, onRetry = viewModel::refresh) }
+            state.isLoading && state.entries.isEmpty() -> wide { LoadingState() }
+            state.entries.isEmpty() -> wide { EmptyState(Lucide.FolderOpen, "Empty folder", "There are no files here.") }
+            entries.isEmpty() -> wide { EmptyState(Lucide.SearchX, "No matches", "Try a shorter filter.") }
+        }
+        items(entries, key = { it.uri }) { entry ->
+            ListRow(
+                title = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                subtitle = facts(
+                    entry.kind.label,
+                    entry.size.takeUnless { entry.isDirectory }?.let { Formatter.formatShortFileSize(context, it) },
+                    entry.lastModified?.let(::relativeTime),
+                ),
+                icon = entry.kind.icon,
+                onClick = {
+                    when {
+                        entry.isDirectory -> viewModel.openFolder(entry)
+                        entry.kind.isText -> viewModel.openText(entry)
+                        else -> onOpenExternally(entry)
+                    }
+                },
+                modifier = Modifier.bleed(8.dp).animateItem(),
+            )
+        }
     }
 }
 
 @Composable
-private fun ViewerStatusBar(
-    entry: LectureEntry,
-    content: String?,
-    isLoading: Boolean,
+private fun Breadcrumbs(path: List<LectureEntry>, onClick: (Int) -> Unit) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+    Arrangement.spacedBy(4.dp),
+    Alignment.CenterVertically,
 ) {
-    val context = LocalContext.current
-    val lineCount = remember(content) {
-        content?.takeIf { it.isNotEmpty() }?.count { it == '\n' }?.plus(1) ?: 0
+    path.dropLast(1).forEachIndexed { index, folder ->
+        Pill(folder.name, { onClick(index) }, style = ButtonStyle.OUTLINE)
+        Icon(Lucide.ChevronRight, null, Modifier.size(16.dp), LocalPalette.current.muted)
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (isLoading) "Loading…" else "$lineCount lines",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = buildString {
-                    append(entry.kind.label)
-                    entry.size?.let { append(" · ${Formatter.formatFileSize(context, it)}") }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    Line(path.last().name)
+}
+
+@Composable
+private fun TextViewer(viewer: LectureViewer, onBack: () -> Unit, onRetry: () -> Unit, onOpenExternally: () -> Unit) = Page(
+    viewer.entry.name,
+    meta = viewer.content?.let { facts(viewer.entry.kind.label, count(MarkdownLines.lineCount(it), "line")) },
+    onBack = onBack,
+    actions = { IconAction(Lucide.ExternalLink, "Open in another app", onOpenExternally) },
+) {
+    wide {
+        when {
+            viewer.error != null -> ErrorState(viewer.error, onRetry = onRetry)
+            viewer.content == null -> LoadingState()
+            else -> SelectionContainer {
+                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                    Text(viewer.content, style = Mono, softWrap = false)
+                }
+            }
         }
     }
 }
 
-private fun entrySubtitle(entry: LectureEntry, context: android.content.Context): String {
-    val parts = buildList {
-        add(if (entry.isDirectory) "Folder" else entry.kind.label)
-        if (!entry.isDirectory) {
-            entry.size?.let { add(Formatter.formatFileSize(context, it)) }
-        }
-        entry.lastModified?.let { add(relativeTime(it)) }
+private val LectureEntryKind.icon: ImageVector
+    get() = when (this) {
+        LectureEntryKind.DIRECTORY -> Lucide.Folder
+        LectureEntryKind.PDF, LectureEntryKind.TEXT -> Lucide.FileText
+        LectureEntryKind.CODE -> Lucide.FileCode
+        LectureEntryKind.IMAGE -> Lucide.FileImage
+        LectureEntryKind.AUDIO -> Lucide.FileMusic
+        LectureEntryKind.VIDEO -> Lucide.FilePlay
+        LectureEntryKind.ARCHIVE -> Lucide.FileArchive
+        LectureEntryKind.OTHER -> Lucide.File
     }
-    return parts.joinToString(" · ")
-}
 
-private fun iconFor(kind: LectureEntryKind): ImageVector = when (kind) {
-    LectureEntryKind.DIRECTORY -> Icons.Outlined.FolderOpen
-    LectureEntryKind.PDF -> Icons.Outlined.PictureAsPdf
-    LectureEntryKind.CODE -> Icons.Outlined.Code
-    LectureEntryKind.TEXT -> Icons.Outlined.Description
-    LectureEntryKind.IMAGE -> Icons.Outlined.Image
-    LectureEntryKind.AUDIO -> Icons.Outlined.Audiotrack
-    LectureEntryKind.VIDEO -> Icons.Outlined.Movie
-    LectureEntryKind.ARCHIVE -> Icons.Outlined.FolderZip
-    LectureEntryKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
+private fun Context.view(entry: LectureEntry, onMessage: (String) -> Unit) {
+    val uri = entry.uri.toUri()
+    val type = if (entry.kind == LectureEntryKind.OTHER) entry.mimeType ?: "*/*" else entry.kind.defaultMimeType
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.clipData = ClipData.newRawUri(entry.name, uri)
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        onMessage("No app can open ${entry.name}")
+    }
 }

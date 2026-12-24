@@ -4,13 +4,12 @@ import dev.idefix.app.util.MimeTypes
 import kotlin.math.abs
 import kotlin.math.max
 
-/**
- * Small deterministic fuzzy matcher for file names. It only runs over the index
- * of names, never over document contents.
- */
 object FilenameMatcher {
 
     const val MIN_SCORE = 120.0
+
+    private val whitespace = Regex("\\s+")
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
 
     fun score(query: String, filename: String, relativePath: String): Double {
         val rawQuery = query.trim()
@@ -23,7 +22,7 @@ object FilenameMatcher {
 
         var best = directScore(q, qBase, name, base, path)
         if (best < 500.0) {
-            val tokens = rawQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val tokens = rawQuery.split(whitespace).filter { it.isNotBlank() }
             if (tokens.size > 1) {
                 var tokenScore = Double.MAX_VALUE
                 for (token in tokens) {
@@ -80,7 +79,7 @@ object FilenameMatcher {
         if (query.isEmpty() || base.isEmpty()) return 0.0
         val allowed = max(1, query.length / 3)
         if (abs(query.length - base.length) > allowed * 2) return 0.0
-        val tokens = base.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val tokens = base.split(nonWord).filter { it.isNotEmpty() }
         var bestDistance = Int.MAX_VALUE
         for (token in tokens) {
             bestDistance = minOf(bestDistance, levenshtein(query, token))

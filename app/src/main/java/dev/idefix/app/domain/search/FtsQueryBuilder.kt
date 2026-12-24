@@ -1,10 +1,5 @@
 package dev.idefix.app.domain.search
 
-/**
- * Converts a human query into safe FTS5 syntax. Plain terms and quoted phrases
- * are supported; explicit AND/OR/NOT operators are passed through. Everything
- * else is quoted so punctuation cannot become FTS syntax by accident.
- */
 object FtsQueryBuilder {
 
     data class Result(
@@ -89,17 +84,5 @@ object FtsQueryBuilder {
             i++
         }
         return -1
-    }
-
-    /** Builds a prefix-friendly query used while the user is still typing. */
-    fun buildPrefix(input: String): Result {
-        val base = build(input)
-        if (base.error != null) return base
-        val words = base.plainTerms
-        if (words.isEmpty()) return base
-        val last = words.last()
-        val quoted = words.dropLast(1).map { "\"" + it.replace("\"", "\"\"") + "\"" }
-        val query = (quoted + "\"${last.replace("\"", "\"\"")}\"*").joinToString(" ")
-        return base.copy(query = query)
     }
 }
