@@ -1,35 +1,40 @@
 package dev.idefix.app
 
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.History
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.idefix.app.domain.model.AppSettings
 import dev.idefix.app.domain.model.IndexState
+import dev.idefix.app.domain.model.IndexedNote
+import dev.idefix.app.domain.model.NoteRef
 import dev.idefix.app.domain.model.SearchMode
+import dev.idefix.app.domain.model.SearchOutcome
 import dev.idefix.app.domain.model.SearchResult
-import dev.idefix.app.domain.model.ThemeMode
 import dev.idefix.app.domain.model.TodoItem
-import dev.idefix.app.ui.components.EmptyState
-import dev.idefix.app.ui.components.SyncAction
-import dev.idefix.app.ui.components.TodoRow
+import dev.idefix.app.domain.repository.SearchRepository
+import dev.idefix.app.ui.SyncAction
+import dev.idefix.app.ui.SyncStatus
+import dev.idefix.app.ui.components.ListDetail
+import dev.idefix.app.ui.components.LocalWide
 import dev.idefix.app.ui.search.SearchScreen
 import dev.idefix.app.ui.search.SearchViewModel
+import dev.idefix.app.ui.tasks.TodoRow
 import dev.idefix.app.ui.theme.IdefixTheme
 import dev.idefix.app.ui.welcome.WelcomeScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,286 +48,173 @@ class UiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    @Test
-    fun firstRunShowsWelcomeAndVaultAction() {
-        var clicked = false
+    private val search = FakeSearchRepository()
+    private var opened: Pair<NoteRef, Int?>? = null
+    private var created: String? = null
+
+    private fun showSearch() {
+        val viewModel = SearchViewModel(
+            search,
+            FakeRecentFilesRepository(),
+            FakeSettingsRepository(),
+            MutableStateFlow(0L),
+        )
         composeRule.setContent {
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
-                WelcomeScreen(
-                    error = "Permission revoked",
-                    versionName = "1.0.0",
-                    onSelectVault = { clicked = true },
-                )
+            val state by viewModel.state.collectAsState()
+            IdefixTheme {
+                SearchScreen(state, viewModel, onOpen = { note, line -> opened = note to line }, onCreate = { created = it })
             }
         }
-        composeRule.onNodeWithText("Idefix").assertIsDisplayed()
-        composeRule.onNodeWithText("Select vault folder").assertIsDisplayed()
+    }
+
+    private fun type(text: String) = composeRule.onNode(hasSetTextAction()).performTextInput(text)
+
+    private fun waitForText(text: String) = composeRule.waitUntil(timeoutMillis = 5_000) {
+        composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun firstRunShowsWelcomeAndVaultActionInBothThemes() {
+        var clicked = false
+        var dark by mutableStateOf(true)
+        composeRule.setContent {
+            IdefixTheme(dark) { WelcomeScreen("Permission revoked") { clicked = true } }
+        }
         composeRule.onNodeWithText("Permission revoked").assertIsDisplayed()
-        composeRule.onNodeWithText("Select vault folder").performClick()
+        composeRule.runOnIdle { dark = false }
+        composeRule.onNodeWithText("Select vault folder").assertIsDisplayed().performClick()
         assertTrue(clicked)
     }
 
     @Test
-    fun welcomeSupportsLightAndDarkThemes() {
-        var theme by mutableStateOf(ThemeMode.LIGHT)
-        composeRule.setContent {
-            IdefixTheme(theme, dynamicColor = false) {
-                WelcomeScreen(error = null, versionName = "1.0.0", onSelectVault = {})
-            }
-        }
-        composeRule.onNodeWithText("Select vault folder").assertIsDisplayed()
-        composeRule.runOnIdle { theme = ThemeMode.DARK }
-        composeRule.onNodeWithText("Select vault folder").assertIsDisplayed()
-    }
-
-    @Test
     fun todoCheckboxTogglesAndRowOpensEditor() {
-        var completedValue: Boolean? = null
-        var opened = false
-        val todo = TodoItem(
-            fileId = 1,
-            uri = "content://test/1",
-            relativePath = "TODO.md",
-            filename = "TODO.md",
-            startLine = 3,
-            endLine = 4,
-            title = "Buy milk",
-            body = "Oat milk, not soy.",
-            completed = false,
-            due = LocalDate.now().plusDays(1).atTime(18, 0),
-        )
+        var toggled = false
+        var clicked = false
+        val due = LocalDate.now().plusDays(1).atTime(18, 0)
         composeRule.setContent {
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
+            IdefixTheme {
                 TodoRow(
-                    todo = todo,
-                    onToggle = { completedValue = it },
-                    onClick = { opened = true },
+                    TodoItem(3, 4, "Buy milk", "Oat milk, not soy.", completed = false, due),
+                    onToggle = { toggled = true },
+                    onClick = { clicked = true },
                 )
             }
         }
+        composeRule.onNodeWithText("Tomorrow 18:00").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Todo: Buy milk").assertIsOff().performClick()
-        assertEquals(true, completedValue)
+        assertTrue(toggled)
         composeRule.onNodeWithText("Buy milk").performClick()
-        assertTrue(opened)
+        assertTrue(clicked)
     }
 
     @Test
     fun completedTodoIsRenderedChecked() {
-        val todo = TodoItem(
-            fileId = 1,
-            uri = "content://test/1",
-            relativePath = "TODO.md",
-            filename = "TODO.md",
-            startLine = 1,
-            endLine = 1,
-            title = "Finished",
-            body = "",
-            completed = true,
-            due = null,
-        )
         composeRule.setContent {
-            IdefixTheme { TodoRow(todo = todo, onToggle = {}, onClick = {}) }
+            IdefixTheme { TodoRow(TodoItem(1, 1, "Finished", "", completed = true, due = null), {}, {}) }
         }
         composeRule.onNodeWithContentDescription("Todo: Finished").assertIsOn()
     }
 
     @Test
     fun syncActionDistinguishesActiveSyncAndFailure() {
-        var syncing by mutableStateOf(true)
-        var cancellable by mutableStateOf(false)
-        var failed by mutableStateOf(false)
-        composeRule.setContent {
-            IdefixTheme {
-                SyncAction(
-                    isSyncing = syncing,
-                    onSync = {},
-                    failed = failed,
-                    onCancel = if (cancellable) ({}) else null,
-                )
-            }
-        }
-        composeRule.onNodeWithContentDescription("Syncing").assertIsDisplayed()
+        var cancelled = false
+        var status by mutableStateOf(SyncStatus(IndexState.Running()))
+        composeRule.setContent { IdefixTheme { SyncAction(status, onSync = {}, onCancel = { cancelled = true }) } }
+        composeRule.onNodeWithContentDescription("Cancel sync").performClick()
+        assertTrue(cancelled)
 
-        composeRule.runOnIdle { cancellable = true }
-        composeRule.onNodeWithContentDescription("Cancel sync").assertIsDisplayed()
-
-        composeRule.runOnIdle {
-            cancellable = false
-            syncing = false
-            failed = true
-        }
+        composeRule.runOnIdle { status = SyncStatus(IndexState.Failed("No access")) }
         composeRule.onNodeWithContentDescription("Retry sync").assertIsDisplayed()
+
+        composeRule.runOnIdle { status = SyncStatus(IndexState.Ready) }
+        composeRule.onNodeWithContentDescription("Sync vault").assertIsDisplayed()
     }
 
     @Test
-    fun emptyStateIsAccessible() {
+    fun wideLayoutKeepsTheListNextToTheDetail() {
+        var wide by mutableStateOf(true)
         composeRule.setContent {
             IdefixTheme {
-                EmptyState(
-                    icon = Icons.Outlined.History,
-                    title = "No matches",
-                    message = "Try another query.",
-                    actionLabel = "Reset",
-                    onAction = {},
-                )
+                CompositionLocalProvider(LocalWide provides wide) {
+                    ListDetail(detailOpen = true, onBack = {}, list = { Text("List") }, detail = { Text("Detail") })
+                }
             }
         }
-        composeRule.onNodeWithText("No matches").assertIsDisplayed()
-        composeRule.onNodeWithText("Reset").assertIsDisplayed()
+        composeRule.onNodeWithText("Detail").assertIsDisplayed()
+        composeRule.onNodeWithText("List").assertIsDisplayed()
+
+        composeRule.runOnIdle { wide = false }
+        composeRule.onNodeWithText("Detail").assertIsDisplayed()
+        composeRule.onNodeWithText("List").assertDoesNotExist()
     }
 
     @Test
     fun firstKeyGSelectsGrepAndIsNotPartOfTheQuery() {
-        val searchRepo = FakeSearchRepository(fileCount = 1)
-        val viewModel = SearchViewModel(
-            searchRepository = searchRepo,
-            recentFilesRepository = FakeRecentFilesRepository(),
-            settingsRepository = FakeSettingsRepository(AppSettings()),
-        )
-        composeRule.setContent {
-            val state by viewModel.state.collectAsState()
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
-                SearchScreen(
-                    state = state,
-                    indexState = IndexState.Ready(1, System.currentTimeMillis()),
-                    isSyncing = false,
-                    vaultName = "Test vault",
-                    focusRequest = false,
-                    onFocusRequestHandled = {},
-                    onCreateNamedNote = {},
-                    onSwitchVault = {},
-                    onOpenResult = {},
-                    onOpenRecent = {},
-                    onRebuild = {},
-                    onCancelIndex = {},
-                    viewModel = viewModel,
-                )
-            }
-        }
-        composeRule.onNode(hasSetTextAction()).performTextInput("g")
-        composeRule.onNode(hasSetTextAction()).performTextInput("walrus")
-        composeRule.waitUntil(timeoutMillis = 5_000) { searchRepo.lastQuery == "walrus" }
-        assertEquals(SearchMode.TEXT, searchRepo.lastMode)
-        assertEquals("walrus", searchRepo.lastQuery)
+        showSearch()
+        type("g")
+        type("walrus")
+        composeRule.waitUntil(timeoutMillis = 5_000) { search.lastQuery == "walrus" }
+        assertEquals(SearchMode.TEXT, search.lastMode)
     }
 
     @Test
     fun firstKeyMSearchesTheModulPrefix() {
-        val searchRepo = FakeSearchRepository(fileCount = 1)
-        val viewModel = SearchViewModel(
-            searchRepository = searchRepo,
-            recentFilesRepository = FakeRecentFilesRepository(),
-            settingsRepository = FakeSettingsRepository(AppSettings()),
-        )
-        composeRule.setContent {
-            val state by viewModel.state.collectAsState()
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
-                SearchScreen(
-                    state = state,
-                    indexState = IndexState.Ready(1, System.currentTimeMillis()),
-                    isSyncing = false,
-                    vaultName = "Test vault",
-                    focusRequest = false,
-                    onFocusRequestHandled = {},
-                    onCreateNamedNote = {},
-                    onSwitchVault = {},
-                    onOpenResult = {},
-                    onOpenRecent = {},
-                    onRebuild = {},
-                    onCancelIndex = {},
-                    viewModel = viewModel,
-                )
-            }
-        }
-        composeRule.onNode(hasSetTextAction()).performTextInput("m")
-        composeRule.waitUntil(timeoutMillis = 5_000) { searchRepo.lastQuery == "Modul_" }
-        assertEquals(SearchMode.FILENAME, searchRepo.lastMode)
-        assertEquals(true, searchRepo.lastPrefixOnly)
+        showSearch()
+        type("m")
+        composeRule.waitUntil(timeoutMillis = 5_000) { search.lastQuery == "Modul_" }
+        assertEquals(SearchMode.FILENAME, search.lastMode)
+        assertEquals(true, search.lastPrefixOnly)
     }
 
     @Test
     fun firstKeyNCreatesASlugifiedNote() {
-        val searchRepo = FakeSearchRepository(fileCount = 1)
-        val viewModel = SearchViewModel(
-            searchRepository = searchRepo,
-            recentFilesRepository = FakeRecentFilesRepository(),
-            settingsRepository = FakeSettingsRepository(AppSettings()),
-        )
-        var created: String? = null
-        composeRule.setContent {
-            val state by viewModel.state.collectAsState()
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
-                SearchScreen(
-                    state = state,
-                    indexState = IndexState.Ready(1, System.currentTimeMillis()),
-                    isSyncing = false,
-                    vaultName = "Test vault",
-                    focusRequest = false,
-                    onFocusRequestHandled = {},
-                    onCreateNamedNote = { created = it },
-                    onSwitchVault = {},
-                    onOpenResult = {},
-                    onOpenRecent = {},
-                    onRebuild = {},
-                    onCancelIndex = {},
-                    viewModel = viewModel,
-                )
-            }
-        }
-        composeRule.onNode(hasSetTextAction()).performTextInput("n")
-        composeRule.onNode(hasSetTextAction()).performTextInput("Über Größe")
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Ueber_Groesse.md").fetchSemanticsNodes().isNotEmpty()
-        }
+        showSearch()
+        type("n")
+        type("Über Größe")
+        waitForText("Ueber_Groesse.md")
         composeRule.onNodeWithText("Ueber_Groesse.md").performClick()
         assertEquals("Ueber_Groesse", created)
     }
 
     @Test
-    fun searchInteractionShowsResultsAndOpensThem() {
-        val result = SearchResult(
-            fileId = 9,
-            uri = "content://test/9",
-            relativePath = "Notes/Walrus.md",
-            filename = "Walrus.md",
-            line = 3,
-            snippet = "The \u0001walrus\u0002 dances at dawn.",
-            mode = SearchMode.TEXT,
-        )
-        val searchRepo = FakeSearchRepository(results = listOf(result), fileCount = 1)
-        val viewModel = SearchViewModel(
-            searchRepository = searchRepo,
-            recentFilesRepository = FakeRecentFilesRepository(),
-            settingsRepository = FakeSettingsRepository(AppSettings()),
-        )
-        var opened: SearchResult? = null
-        composeRule.setContent {
-            val state by viewModel.state.collectAsState()
-            IdefixTheme(ThemeMode.DARK, dynamicColor = false) {
-                SearchScreen(
-                    state = state,
-                    indexState = IndexState.Ready(1, System.currentTimeMillis()),
-                    isSyncing = false,
-                    vaultName = "Test vault",
-                    focusRequest = false,
-                    onFocusRequestHandled = {},
-                    onCreateNamedNote = {},
-                    onSwitchVault = {},
-                    onOpenResult = { opened = it },
-                    onOpenRecent = {},
-                    onRebuild = {},
-                    onCancelIndex = {},
-                    viewModel = viewModel,
-                )
-            }
-        }
-        composeRule.onNode(hasSetTextAction()).performTextInput("walrus")
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Walrus.md").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("Walrus.md").assertIsDisplayed()
-        composeRule.onNodeWithText("Walrus.md").performClick()
-        assertEquals("Walrus.md", opened?.filename)
-        assertEquals("walrus", searchRepo.lastQuery)
+    fun chipsSwitchTheSearchMode() {
+        showSearch()
+        type("walrus")
+        composeRule.onNodeWithText("Exact").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { search.lastMode == SearchMode.LITERAL }
+        assertEquals("walrus", search.lastQuery)
     }
+
+    @Test
+    fun searchInteractionShowsResultsAndOpensThem() {
+        val result = SearchResult(9, "content://test/9", "Notes/Walrus.md", 3, "The \u0001walrus\u0002 dances at dawn.")
+        search.results = listOf(result)
+        showSearch()
+        type("walrus")
+        waitForText("Walrus.md")
+        composeRule.onNodeWithText("The walrus dances at dawn.").assertIsDisplayed()
+        composeRule.onNodeWithText("Walrus.md").performClick()
+        assertEquals(result to 3, opened)
+    }
+}
+
+private class FakeSearchRepository : SearchRepository {
+    var results: List<SearchResult> = emptyList()
+    var lastQuery: String? = null
+    var lastMode: SearchMode? = null
+    var lastPrefixOnly: Boolean? = null
+
+    override suspend fun search(
+        query: String,
+        mode: SearchMode,
+        caseSensitive: Boolean,
+        prefixOnly: Boolean,
+    ): SearchOutcome {
+        lastQuery = query
+        lastMode = mode
+        lastPrefixOnly = prefixOnly
+        return SearchOutcome(results)
+    }
+
+    override suspend fun notes(): List<IndexedNote> = emptyList()
 }

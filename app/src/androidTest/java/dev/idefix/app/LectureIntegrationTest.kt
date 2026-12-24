@@ -29,13 +29,12 @@ class LectureIntegrationTest {
         TestDocumentsProvider.reset(context)
         lectureDir = TestDocumentsProvider.vaultDir(context)
         seedLectures()
-        repository = SafLectureRepository(context, FakeSettingsRepository())
+        repository = SafLectureRepository(context)
         val treeUri = DocumentsContract.buildTreeDocumentUri(
             TestDocumentsProvider.AUTHORITY,
             TestDocumentsProvider.ROOT_ID,
         )
-        repository.adoptLecture(treeUri.toString(), "Vorlesungen")
-        Unit
+        repository.open(treeUri.toString())
     }
 
     @After

@@ -1,14 +1,15 @@
 package dev.idefix.app.ui.tasks
 
+import dev.idefix.app.Messages
 import dev.idefix.app.domain.model.TodoDraft
 import dev.idefix.app.domain.model.TodoItem
 import dev.idefix.app.domain.model.TodoList
-import dev.idefix.app.domain.model.TodoUpdateResult
 import dev.idefix.app.domain.repository.TodoRepository
 import dev.idefix.app.sync.SyncCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -38,7 +39,7 @@ class TasksViewModelTest {
 
     @Test
     fun addingATodoShowsTheRowBeforeTheWriteFinishes() = runTest(dispatcher.scheduler) {
-        val viewModel = TasksViewModel(FakeTodoRepository(), SyncCoordinator())
+        val viewModel = TasksViewModel(FakeTodoRepository(), SyncCoordinator(), Messages(), MutableStateFlow(0L))
         advanceUntilIdle()
         viewModel.selectList(viewModel.state.value.lists.first())
         advanceUntilIdle()
@@ -59,7 +60,7 @@ class TasksViewModelTest {
     @Test
     fun aFailedWriteClearsThePendingOptimisticState() =
         runTest(dispatcher.scheduler) {
-            val viewModel = TasksViewModel(FakeTodoRepository(failWrites = true), SyncCoordinator())
+            val viewModel = TasksViewModel(FakeTodoRepository(failWrites = true), SyncCoordinator(), Messages(), MutableStateFlow(0L))
             advanceUntilIdle()
             viewModel.selectList(viewModel.state.value.lists.first())
             advanceUntilIdle()
@@ -77,7 +78,7 @@ class TasksViewModelTest {
     fun aRefreshDuringWritesKeepsOtherOptimisticRows() = runTest(dispatcher.scheduler) {
         val repository = FakeTodoRepository()
         repository.seedTasks(2)
-        val viewModel = TasksViewModel(repository, SyncCoordinator())
+        val viewModel = TasksViewModel(repository, SyncCoordinator(), Messages(), MutableStateFlow(0L))
         advanceUntilIdle()
         viewModel.selectList(viewModel.state.value.lists.first())
         advanceUntilIdle()
@@ -86,8 +87,8 @@ class TasksViewModelTest {
         repository.gate = gate
         val first = viewModel.state.value.tasks.first { it.startLine == 1 }
         val second = viewModel.state.value.tasks.first { it.startLine == 2 }
-        viewModel.toggle(first, true)
-        viewModel.toggle(second, true)
+        viewModel.toggle(first)
+        viewModel.toggle(second)
         assertTrue(viewModel.state.value.tasks.all { it.completed })
 
         viewModel.refresh()
@@ -105,7 +106,7 @@ class TasksViewModelTest {
 
     @Test
     fun creatingAListShowsItBeforeTheFileExists() = runTest(dispatcher.scheduler) {
-        val viewModel = TasksViewModel(FakeTodoRepository(), SyncCoordinator())
+        val viewModel = TasksViewModel(FakeTodoRepository(), SyncCoordinator(), Messages(), MutableStateFlow(0L))
         advanceUntilIdle()
 
         viewModel.createList("job")
@@ -128,8 +129,6 @@ class TasksViewModelTest {
                 fileId = 1,
                 uri = "content://1",
                 relativePath = "TODO.md",
-                filename = "TODO.md",
-                name = "Main",
             ),
         )
         private val tasks = mutableMapOf<String, MutableList<TodoItem>>()
@@ -137,7 +136,7 @@ class TasksViewModelTest {
 
         fun seedTasks(count: Int) {
             tasks["TODO.md"] = (1..count)
-                .map { todo(lists.first(), it, "Task $it") }
+                .map { todo(it, "Task $it") }
                 .toMutableList()
         }
 
@@ -146,19 +145,18 @@ class TasksViewModelTest {
         override suspend fun loadTasks(list: TodoList): List<TodoItem> =
             tasks[list.relativePath].orEmpty()
 
-        override suspend fun addTask(list: TodoList, draft: TodoDraft): TodoUpdateResult {
+        override suspend fun addTask(list: TodoList, draft: TodoDraft) {
             if (failWrites) error("write failed")
             val current = tasks.getOrPut(list.relativePath) { mutableListOf() }
             val line = current.size + 1
-            current += todo(list, line, draft.title)
-            return TodoUpdateResult.Success("added")
+            current += todo(line, draft.title)
         }
 
         override suspend fun updateTask(
             list: TodoList,
             task: TodoItem,
             draft: TodoDraft,
-        ): TodoUpdateResult {
+        ) {
             val current = tasks.getOrPut(list.relativePath) { mutableListOf() }
             current.replaceAll {
                 if (it.startLine == task.startLine) {
@@ -167,48 +165,34 @@ class TasksViewModelTest {
                     it
                 }
             }
-            return TodoUpdateResult.Success("updated")
         }
 
         override suspend fun setCompleted(
             list: TodoList,
             task: TodoItem,
             completed: Boolean,
-        ): TodoUpdateResult {
+        ) {
             gate?.await()
             val current = tasks.getOrPut(list.relativePath) { mutableListOf() }
             current.replaceAll {
                 if (it.startLine == task.startLine) it.copy(completed = completed) else it
             }
-            return TodoUpdateResult.Success("toggled")
         }
 
         override suspend fun deleteTask(
             list: TodoList,
             task: TodoItem,
-        ): TodoUpdateResult {
+        ) {
             tasks[list.relativePath]?.removeAll { it.startLine == task.startLine }
-            return TodoUpdateResult.Success("deleted")
         }
 
-        override suspend fun createList(name: String): TodoUpdateResult {
-            val filename = TodoList.fileNameFor(name)
-            lists = lists + TodoList(
-                fileId = lists.size + 1L,
-                uri = "content://${lists.size + 1}",
-                relativePath = filename,
-                filename = filename,
-                name = TodoList.displayName(filename),
-            )
-            tasks[filename] = mutableListOf()
-            return TodoUpdateResult.Success("created", filename)
+        override suspend fun createList(name: String): TodoList {
+            val created = TodoList(lists.size + 1L, "content://${lists.size + 1}", TodoList.fileNameFor(name))
+            lists = lists + created
+            return created
         }
 
-        private fun todo(list: TodoList, line: Int, title: String) = TodoItem(
-            fileId = list.fileId,
-            uri = list.uri,
-            relativePath = list.relativePath,
-            filename = list.filename,
+        private fun todo(line: Int, title: String) = TodoItem(
             startLine = line,
             endLine = line,
             title = title,

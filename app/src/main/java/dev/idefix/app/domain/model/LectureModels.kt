@@ -1,14 +1,5 @@
 package dev.idefix.app.domain.model
 
-import android.net.Uri
-
-/** A directory selected through the Storage Access Framework for lecture material. */
-data class LectureInfo(
-    val uri: String,
-    val displayName: String,
-    val readable: Boolean = true,
-)
-
 enum class LectureEntryKind(val label: String) {
     DIRECTORY("Folder"),
     PDF("PDF"),
@@ -36,28 +27,18 @@ enum class LectureEntryKind(val label: String) {
         }
 }
 
-/**
- * One child of the lectures directory. [relativePath] is relative to the
- * selected lectures folder and uses "/" separators.
- */
 data class LectureEntry(
-    val documentId: String,
-    val name: String,
-    val relativePath: String,
     val uri: String,
-    val isDirectory: Boolean,
+    val relativePath: String,
+    val kind: LectureEntryKind,
     val mimeType: String? = null,
     val lastModified: Long? = null,
     val size: Long? = null,
-    val kind: LectureEntryKind = LectureEntryKind.OTHER,
 ) {
-    val filename: String get() = name
-    val parentPath: String get() = relativePath.substringBeforeLast('/', "")
-    val uriObject: Uri get() = Uri.parse(uri)
-    val extension: String get() = name.substringAfterLast('.', "").lowercase()
+    val name: String get() = relativePath.substringAfterLast('/')
+    val isDirectory: Boolean get() = kind == LectureEntryKind.DIRECTORY
 }
 
-/** Maps file names and provider MIME types to the way a lecture file is opened. */
 object LectureKinds {
     private val codeExtensions = setOf(
         "kt", "kts", "java", "py", "pyw", "c", "h", "cc", "cpp", "cxx", "hpp", "hh",

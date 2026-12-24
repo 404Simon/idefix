@@ -1,44 +1,38 @@
 package dev.idefix.app.data.index
 
+import dev.idefix.app.data.database.FileEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RenameMatcherTest {
 
+    private fun file(id: Long, path: String, fingerprint: String, size: Long) = FileEntity(
+        id = id,
+        uri = "content://$path",
+        relativePath = path,
+        lastModified = 1,
+        size = size,
+        fingerprint = fingerprint,
+    )
+
     @Test
     fun uniqueFingerprintIsDetectedAsRename() {
-        val stale = listOf(RenameMatcher.Candidate(1, "old.md", "uri-old", "hash", 10))
-        val fresh = listOf(RenameMatcher.Candidate(2, "new.md", "uri-new", "hash", 10))
-        val result = RenameMatcher.detectRenames(stale, fresh)
-        assertEquals(1, result.size)
-        assertEquals(1, result.single().oldId)
-        assertEquals(2, result.single().newId)
-        assertEquals("new.md", result.single().relativePath)
+        val old = file(1, "old.md", "hash", 10)
+        val new = file(2, "new.md", "hash", 10)
+        assertEquals(listOf(RenameMatcher.Rename(old, new)), RenameMatcher.detectRenames(listOf(old), listOf(new)))
     }
 
     @Test
     fun ambiguousFingerprintsAreNotMerged() {
-        val stale = listOf(
-            RenameMatcher.Candidate(1, "a.md", "uri-a", "same", 5),
-            RenameMatcher.Candidate(2, "b.md", "uri-b", "same", 5),
-        )
-        val fresh = listOf(RenameMatcher.Candidate(3, "c.md", "uri-c", "same", 5))
-        assertTrue(RenameMatcher.detectRenames(stale, fresh).isEmpty())
+        val stale = listOf(file(1, "a.md", "same", 5), file(2, "b.md", "same", 5))
+        assertTrue(RenameMatcher.detectRenames(stale, listOf(file(3, "c.md", "same", 5))).isEmpty())
     }
 
     @Test
     fun differentSizeBreaksTheMatch() {
-        val stale = listOf(RenameMatcher.Candidate(1, "a.md", "uri-a", "hash", 5))
-        val fresh = listOf(RenameMatcher.Candidate(2, "b.md", "uri-b", "hash", 6))
-        assertTrue(RenameMatcher.detectRenames(stale, fresh).isEmpty())
-    }
-
-    @Test
-    fun sameIdIsIgnored() {
-        val stale = listOf(RenameMatcher.Candidate(1, "a.md", "uri-a", "hash", 5))
-        val fresh = listOf(RenameMatcher.Candidate(1, "a.md", "uri-a", "hash", 5))
-        assertTrue(RenameMatcher.detectRenames(stale, fresh).isEmpty())
+        val stale = listOf(file(1, "a.md", "hash", 5))
+        assertTrue(RenameMatcher.detectRenames(stale, listOf(file(2, "b.md", "hash", 6))).isEmpty())
     }
 
     @Test

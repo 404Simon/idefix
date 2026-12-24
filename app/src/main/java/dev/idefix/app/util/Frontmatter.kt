@@ -1,11 +1,13 @@
 package dev.idefix.app.util
 
-/** A single top-level YAML frontmatter property. */
 data class FrontmatterField(
     val key: String,
     val values: List<String>,
     val wasList: Boolean = false,
 ) {
+    val isTags: Boolean
+        get() = key.equals("tags", ignoreCase = true) || key.equals("tag", ignoreCase = true)
+
     val displayValue: String
         get() = values.filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "—" }
 
@@ -22,17 +24,12 @@ data class Frontmatter(
     val raw: String,
 ) {
     val tags: List<String>
-        get() = fields.firstOrNull { it.key.equals("tags", ignoreCase = true) || it.key.equals("tag", ignoreCase = true) }
+        get() = fields.firstOrNull { it.isTags }
             ?.values
             ?.filter { it.isNotBlank() }
             .orEmpty()
 }
 
-/**
- * A deliberately small, safe YAML frontmatter reader. It handles the common
- * Obsidian shape: top-level scalars, inline arrays and indented lists. Anything
- * more exotic is displayed as its raw scalar text instead of being interpreted.
- */
 object FrontmatterParser {
 
     private const val MAX_LINES = 500
@@ -99,7 +96,6 @@ object FrontmatterParser {
                 }
             } else {
                 if (key == null) continue
-                // Indented continuation, nested map or block scalar line.
                 val clean = unquote(trimmed)
                 if (clean.isNotEmpty()) values += clean
             }

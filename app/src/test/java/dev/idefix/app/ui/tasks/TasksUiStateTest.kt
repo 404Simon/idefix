@@ -41,10 +41,6 @@ class TasksUiStateTest {
         tasks.count { it.isOverdue(now) }
 
     private fun todo(title: String, due: LocalDateTime?) = TodoItem(
-        fileId = 1,
-        uri = "content://1",
-        relativePath = "TODO.md",
-        filename = "TODO.md",
         startLine = 1,
         endLine = 1,
         title = title,

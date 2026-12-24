@@ -2,21 +2,25 @@ package dev.idefix.app.domain.model
 
 import java.time.LocalDateTime
 
-/**
- * A task list stored in a Markdown file named `TODO.md` or `<name>.TODO.md`.
- */
 data class TodoList(
     val fileId: Long,
-    val uri: String,
-    val relativePath: String,
-    val filename: String,
-    val name: String,
+    override val uri: String,
+    override val relativePath: String,
     val openCount: Int = 0,
     val overdueCount: Int = 0,
-) {
+) : NoteRef {
+    val name: String get() = displayName(filename)
+    val isMain: Boolean get() = filename.equals(MAIN_FILE, ignoreCase = true)
+
     companion object {
         private const val MAIN_FILE = "TODO.md"
         private const val SUFFIX = ".TODO.md"
+
+        val displayOrder: Comparator<TodoList> = compareBy(
+            { !it.isMain },
+            { it.filename.lowercase() },
+            { it.relativePath.lowercase() },
+        )
 
         fun isTodoFile(filename: String): Boolean =
             filename.equals(MAIN_FILE, ignoreCase = true) ||
@@ -57,15 +61,7 @@ data class TodoList(
     }
 }
 
-/**
- * A single checkbox in a todo list. Its body is stored as an indented
- * continuation of the checkbox item, so the file stays readable in any editor.
- */
 data class TodoItem(
-    val fileId: Long,
-    val uri: String,
-    val relativePath: String,
-    val filename: String,
     val startLine: Int,
     val endLine: Int,
     val title: String,
@@ -86,12 +82,4 @@ data class TodoDraft(
     val due: LocalDateTime? = null,
 )
 
-sealed interface TodoUpdateResult {
-    data class Success(
-        val message: String,
-        val relativePath: String? = null,
-    ) : TodoUpdateResult
-
-    data class Conflict(val message: String) : TodoUpdateResult
-    data class Error(val message: String) : TodoUpdateResult
-}
+class TodoConflictException(message: String) : Exception(message)

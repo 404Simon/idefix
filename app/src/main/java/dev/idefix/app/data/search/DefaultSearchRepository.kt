@@ -1,234 +1,109 @@
 package dev.idefix.app.data.search
 
-import android.database.sqlite.SQLiteException
+import android.database.SQLException
 import dev.idefix.app.data.database.FileDao
+import dev.idefix.app.data.database.FileEntity
 import dev.idefix.app.data.database.FtsDao
-import dev.idefix.app.data.database.IndexedDocumentRow
-import dev.idefix.app.domain.model.FileSummary
-import dev.idefix.app.domain.model.IndexSummary
+import dev.idefix.app.domain.model.IndexedNote
 import dev.idefix.app.domain.model.SearchMode
 import dev.idefix.app.domain.model.SearchOutcome
 import dev.idefix.app.domain.model.SearchResult
+import dev.idefix.app.domain.repository.IndexRepository
 import dev.idefix.app.domain.repository.SearchRepository
-import dev.idefix.app.domain.search.ContentDocument
 import dev.idefix.app.domain.search.ContentSearchEngine
 import dev.idefix.app.domain.search.FilenameMatcher
 import dev.idefix.app.domain.search.FtsQueryBuilder
+import dev.idefix.app.domain.search.InvalidSearchException
 import dev.idefix.app.util.MarkdownLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlin.math.max
+import kotlin.time.measureTimedValue
+
+private const val RESULT_LIMIT = 100
+private const val PAGE_SIZE = 20
 
 class DefaultSearchRepository(
     private val fileDao: FileDao,
     private val ftsDao: FtsDao,
-    private val resultLimit: Int = 100,
+    private val index: IndexRepository,
 ) : SearchRepository {
+
+    private class Listing(val revision: Long, val notes: List<IndexedNote>)
+
+    @Volatile
+    private var listing: Listing? = null
 
     override suspend fun search(
         query: String,
         mode: SearchMode,
         caseSensitive: Boolean,
-        limit: Int,
         prefixOnly: Boolean,
-    ): SearchOutcome = withContext(Dispatchers.IO) {
-        val started = System.currentTimeMillis()
+    ): SearchOutcome = withContext(Dispatchers.Default) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            return@withContext SearchOutcome(query = query, mode = mode)
-        }
+        if (trimmed.isEmpty()) return@withContext SearchOutcome()
         try {
-            currentCoroutineContext().ensureActive()
-            val results = when (mode) {
-                SearchMode.FILENAME -> filenameSearch(trimmed, limit, prefixOnly)
-                SearchMode.TEXT -> fullTextSearch(trimmed, limit)
-                SearchMode.LITERAL -> contentSearch(trimmed, caseSensitive, limit, regex = false)
-                SearchMode.REGEX -> contentSearch(trimmed, caseSensitive, limit, regex = true)
-            }
-            SearchOutcome(
-                query = query,
-                mode = mode,
-                results = results,
-                durationMs = System.currentTimeMillis() - started,
-            )
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: SQLiteException) {
-            SearchOutcome(
-                query = query,
-                mode = mode,
-                error = "Search syntax error: ${e.message ?: "invalid query"}",
-                durationMs = System.currentTimeMillis() - started,
-            )
-        } catch (e: Exception) {
-            SearchOutcome(
-                query = query,
-                mode = mode,
-                error = e.message ?: "Search failed",
-                durationMs = System.currentTimeMillis() - started,
-            )
-        }
-    }
-
-    private suspend fun filenameSearch(query: String, limit: Int, prefixOnly: Boolean): List<SearchResult> {
-        val files = fileDao.getAll()
-        val scored = ArrayList<Pair<dev.idefix.app.data.database.FileEntity, Double>>()
-        for (file in files) {
-            // Typing quickly cancels the previous search; abandon this loop as
-            // soon as that happens so old work never delays the fresh query.
-            currentCoroutineContext().ensureActive()
-            if (prefixOnly && !file.filename.startsWith(query, ignoreCase = true)) continue
-            val score = FilenameMatcher.score(query, file.filename, file.relativePath)
-            if (score >= FilenameMatcher.MIN_SCORE) scored += file to score
-        }
-        scored.sortWith(
-            compareByDescending<Pair<dev.idefix.app.data.database.FileEntity, Double>> { it.second }
-                .thenBy { it.first.relativePath.lowercase() },
-        )
-        return scored.take(limit).map { (file, score) ->
-            SearchResult(
-                fileId = file.id,
-                uri = file.documentUri,
-                relativePath = file.relativePath,
-                filename = file.filename,
-                score = score,
-                mode = SearchMode.FILENAME,
-                lastModified = file.lastModified,
-            )
-        }
-    }
-
-    private suspend fun fullTextSearch(query: String, limit: Int): List<SearchResult> {
-        val built = FtsQueryBuilder.build(query)
-        if (built.error != null || built.query == null) {
-            throw IllegalArgumentException(built.error ?: "Invalid search")
-        }
-        val hits = ftsDao.search(built.query, limit)
-        if (hits.isEmpty()) return emptyList()
-        val files = fileDao.getAll().associateBy { it.id }
-        val results = ArrayList<SearchResult>()
-        for (hit in hits) {
-            currentCoroutineContext().ensureActive()
-            val file = files[hit.fileId] ?: continue
-            var line: Int? = null
-            var snippet = hit.snippet
-            if (built.plainTerms.isNotEmpty()) {
-                val content = ftsDao.contentFor(hit.fileId)
-                if (content != null) {
-                    line = built.plainTerms.mapNotNull { term ->
-                        MarkdownLines.findLine(content, term, ignoreCase = true)
-                    }.minOrNull()
-                    if (snippet.isBlank() && line != null) {
-                        snippet = MarkdownLines.lineText(content, line)?.trim()?.take(300) ?: ""
-                    }
+            val (results, duration) = measureTimedValue {
+                when (mode) {
+                    SearchMode.FILENAME -> filenameSearch(trimmed, prefixOnly)
+                    SearchMode.TEXT -> fullTextSearch(trimmed)
+                    SearchMode.LITERAL -> contentSearch(ContentSearchEngine.literal(trimmed, caseSensitive))
+                    SearchMode.REGEX -> contentSearch(ContentSearchEngine.regex(trimmed, caseSensitive))
                 }
             }
-            results += SearchResult(
-                fileId = file.id,
-                uri = file.documentUri,
-                relativePath = file.relativePath,
-                filename = file.filename,
-                line = line,
-                snippet = snippet,
-                score = -hit.score,
-                mode = SearchMode.TEXT,
-                lastModified = file.lastModified,
-            )
+            SearchOutcome(results, durationMs = duration.inWholeMilliseconds)
+        } catch (e: InvalidSearchException) {
+            SearchOutcome(error = e.message)
+        } catch (e: SQLException) {
+            SearchOutcome(error = "Search failed: ${e.message}")
+        }
+    }
+
+    override suspend fun notes(): List<IndexedNote> {
+        val revision = index.revision.value
+        listing?.takeIf { it.revision == revision && !index.state.value.isRunning }?.let { return it.notes }
+        return fileDao.getAll()
+            .map { IndexedNote(it.id, it.uri, it.relativePath, it.lastModified) }
+            .also { listing = Listing(revision, it) }
+    }
+
+    private suspend fun filenameSearch(query: String, prefixOnly: Boolean): List<SearchResult> = notes()
+        .filter { !prefixOnly || it.filename.startsWith(query, ignoreCase = true) }
+        .map {
+            currentCoroutineContext().ensureActive()
+            it to FilenameMatcher.score(query, it.filename, it.relativePath)
+        }
+        .filter { (_, score) -> score >= FilenameMatcher.MIN_SCORE }
+        .sortedByDescending { (_, score) -> score }
+        .take(RESULT_LIMIT)
+        .map { (note) -> SearchResult(note.fileId, note.uri, note.relativePath, lastModified = note.lastModified) }
+
+    private suspend fun fullTextSearch(query: String): List<SearchResult> {
+        val built = FtsQueryBuilder.build(query)
+        val match = built.query ?: throw InvalidSearchException(built.error ?: "Invalid search")
+        return ftsDao.search(match, RESULT_LIMIT).map { (file, snippet) ->
+            val content = ftsDao.contentFor(file.id).orEmpty()
+            file.toResult(built.plainTerms.mapNotNull { MarkdownLines.findLine(content, it) }.minOrNull(), snippet)
+        }
+    }
+
+    private suspend fun contentSearch(engine: ContentSearchEngine): List<SearchResult> {
+        val results = ArrayList<SearchResult>()
+        var afterId = 0L
+        while (results.size < RESULT_LIMIT) {
+            val page = ftsDao.contentPage(afterId, PAGE_SIZE)
+            for ((file, content) in page) {
+                currentCoroutineContext().ensureActive()
+                engine.search(content, RESULT_LIMIT - results.size)
+                    .mapTo(results) { file.toResult(it.lineNumber, it.snippet) }
+            }
+            if (page.size < PAGE_SIZE) break
+            afterId = page.last().file.id
         }
         return results
     }
 
-    private suspend fun contentSearch(
-        query: String,
-        caseSensitive: Boolean,
-        limit: Int,
-        regex: Boolean,
-    ): List<SearchResult> {
-        val results = ArrayList<SearchResult>()
-        var afterId = 0L
-        val pageSize = 20
-        while (results.size < limit) {
-            currentCoroutineContext().ensureActive()
-            val page = ftsDao.contentPage(afterId, pageSize)
-            if (page.isEmpty()) break
-            afterId = page.last().fileId
-            val documents = page.map { it.toContentDocument() }
-            val outcome = if (regex) {
-                ContentSearchEngine.regex(
-                    documents,
-                    query,
-                    caseSensitive,
-                    limit = limit - results.size,
-                    maxHitsPerFile = 5,
-                )
-            } else {
-                ContentSearchEngine.literal(
-                    documents,
-                    query,
-                    caseSensitive,
-                    limit = limit - results.size,
-                    maxHitsPerFile = 5,
-                )
-            }
-            if (outcome.error != null) throw IllegalArgumentException(outcome.error)
-            for (hit in outcome.hits) {
-                results += SearchResult(
-                    fileId = hit.document.fileId,
-                    uri = hit.document.uri,
-                    relativePath = hit.document.relativePath,
-                    filename = hit.document.filename,
-                    line = hit.lineNumber,
-                    snippet = hit.snippet,
-                    score = hit.score,
-                    mode = if (regex) SearchMode.REGEX else SearchMode.LITERAL,
-                )
-            }
-            if (page.size < pageSize) break
-        }
-        return results.take(limit)
-    }
-
-    override suspend fun browseFiles(query: String?): List<FileSummary> = withContext(Dispatchers.IO) {
-        val files = fileDao.getAll()
-        val filtered = if (query.isNullOrBlank()) {
-            files
-        } else {
-            files.filter {
-                it.filename.contains(query, ignoreCase = true) ||
-                    it.relativePath.contains(query, ignoreCase = true)
-            }
-        }
-        filtered.map {
-            FileSummary(
-                fileId = it.id,
-                relativePath = it.relativePath,
-                filename = it.filename,
-                uri = it.documentUri,
-                lastModified = it.lastModified,
-                size = it.size,
-            )
-        }
-    }
-
-    override suspend fun summary(): IndexSummary = withContext(Dispatchers.IO) {
-        IndexSummary(
-            fileCount = fileDao.count(),
-            lastIndexedAt = fileDao.lastIndexedAt(),
-            failedCount = fileDao.failedCount(),
-        )
-    }
-
-    override suspend fun fileIdForPath(relativePath: String): Long? = withContext(Dispatchers.IO) {
-        fileDao.getByPath(relativePath)?.id
-    }
-
-    private fun IndexedDocumentRow.toContentDocument() = ContentDocument(
-        fileId = fileId,
-        uri = uri,
-        relativePath = relativePath,
-        filename = filename,
-        content = content,
-    )
+    private fun FileEntity.toResult(line: Int?, snippet: String) =
+        SearchResult(id, uri, relativePath, line, snippet, lastModified)
 }

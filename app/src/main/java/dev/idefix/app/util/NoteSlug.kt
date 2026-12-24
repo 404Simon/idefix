@@ -1,10 +1,5 @@
 package dev.idefix.app.util
 
-/**
- * Turns a human note title into a safe Markdown file name, matching the
- * Obsidian/Neovim workflow: whitespace becomes an underscore and German
- * umlauts are transliterated. The `.md` extension is added by the vault layer.
- */
 object NoteSlug {
 
     private val umlauts = mapOf(

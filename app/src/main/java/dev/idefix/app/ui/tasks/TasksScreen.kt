@@ -1,48 +1,26 @@
 package dev.idefix.app.ui.tasks
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,530 +30,284 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.idefix.app.domain.model.IndexState
+import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.CalendarClock
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ListTodo
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
 import dev.idefix.app.domain.model.TodoItem
 import dev.idefix.app.domain.model.TodoList
+import dev.idefix.app.ui.components.ButtonStyle
 import dev.idefix.app.ui.components.EmptyState
-import dev.idefix.app.ui.components.ErrorState
+import dev.idefix.app.ui.components.IconAction
+import dev.idefix.app.ui.components.ListDetail
 import dev.idefix.app.ui.components.LoadingState
-import dev.idefix.app.ui.components.SyncAction
-import dev.idefix.app.ui.components.TodoRow
+import dev.idefix.app.ui.components.LocalWide
+import dev.idefix.app.ui.components.NameDialog
+import dev.idefix.app.ui.components.Page
+import dev.idefix.app.ui.components.Pill
+import dev.idefix.app.ui.components.SectionTitle
+import dev.idefix.app.ui.components.count
+import dev.idefix.app.ui.components.facts
+import dev.idefix.app.ui.components.pressable
+import dev.idefix.app.ui.components.rememberDetail
+import dev.idefix.app.ui.components.wide
+import dev.idefix.app.ui.theme.Body
+import dev.idefix.app.ui.theme.LocalPalette
+import dev.idefix.app.ui.theme.Small
+import dev.idefix.app.ui.theme.SmallStrong
+import dev.idefix.app.ui.theme.Toned
+import dev.idefix.app.ui.theme.poster
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val CheckInset = 10.dp
+private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY = DateTimeFormatter.ofPattern("d MMM")
+
 @Composable
 fun TasksScreen(
     state: TasksUiState,
-    indexState: IndexState,
-    isSyncing: Boolean,
-    twoPane: Boolean,
-    onSync: () -> Unit,
-    onCancelSync: () -> Unit,
     viewModel: TasksViewModel,
-    modifier: Modifier = Modifier,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
 ) {
-    var editorOpen by remember { mutableStateOf(false) }
-    var editingTodo by remember { mutableStateOf<TodoItem?>(null) }
-    var newListOpen by remember { mutableStateOf(false) }
+    val wide = LocalWide.current
+    var namingList by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<EditedTodo?>(null) }
 
-    LaunchedEffect(twoPane, state.lists, state.selectedList) {
-        if (twoPane && state.selectedList == null && state.lists.isNotEmpty()) {
-            viewModel.selectList(state.lists.first())
-        }
-    }
-    BackHandler(enabled = !twoPane && state.selectedList != null) {
-        viewModel.backToList()
+    LaunchedEffect(wide, state.lists, state.selectedList) {
+        if (wide && state.selectedList == null) state.lists.firstOrNull()?.let(viewModel::selectList)
     }
 
-    fun openAddTodo() {
-        editingTodo = null
-        editorOpen = true
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                navigationIcon = {
-                    if (!twoPane && state.selectedList != null) {
-                        IconButton(onClick = viewModel::backToList) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to lists")
-                        }
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = if (!twoPane && state.selectedList != null) {
-                                state.selectedList.name
-                            } else {
-                                "Tasks"
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = if (state.selectedList != null) {
-                                "${state.selectedList.relativePath} · ${state.openCount} open" +
-                                    if (state.overdueCount > 0) " · ${state.overdueCount} overdue" else ""
-                            } else {
-                                "${state.lists.size} lists"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (state.overdueCount > 0) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
+    ListDetail(
+        detailOpen = state.selectedList != null,
+        onBack = viewModel::closeList,
+        list = {
+            Page(
+                "Tasks",
+                meta = count(state.lists.size, "list"),
+                refreshing = refreshing,
+                onRefresh = onRefresh,
+                columns = GridCells.Adaptive(150.dp),
                 actions = {
-                    SyncAction(
-                        isSyncing = isSyncing || indexState.isRunning,
-                        onSync = onSync,
-                        failed = indexState is IndexState.Failed,
-                        onCancel = if (indexState.isRunning) onCancelSync else null,
-                    )
+                    IconAction(Lucide.Plus, "New list", { namingList = true })
+                    actions()
                 },
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-
-            when {
-                twoPane -> {
-                    Row(modifier = Modifier.weight(1f)) {
-                        ListsPane(
-                            lists = state.lists,
-                            selected = state.selectedList,
-                            loading = state.isLoadingLists,
-                            error = state.error.takeIf { state.selectedList == null },
-                            creatingPath = state.creatingListPath,
-                            onSelect = viewModel::selectList,
-                            onCreateList = { newListOpen = true },
-                            onRetry = viewModel::refresh,
-                            showHeader = true,
-                            modifier = Modifier
-                                .widthIn(min = 260.dp, max = 340.dp)
-                                .fillMaxHeight(),
-                        )
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        if (state.selectedList == null) {
-                            EmptyState(
-                                icon = Icons.Outlined.Checklist,
-                                title = "Select a list",
-                                message = "Choose a todo list on the left.",
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            TasksPane(
-                                state = state,
-                                showHeader = true,
-                                onRetry = viewModel::refresh,
-                                viewModel = viewModel,
-                                onEdit = { todo ->
-                                    if (todo.startLine > 0) {
-                                        editingTodo = todo
-                                        editorOpen = true
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-
-                state.selectedList == null -> ListsPane(
-                    lists = state.lists,
-                    selected = null,
-                    loading = state.isLoadingLists,
-                    error = state.error,
-                    creatingPath = state.creatingListPath,
-                    onSelect = viewModel::selectList,
-                    onCreateList = { newListOpen = true },
-                    onRetry = viewModel::refresh,
-                    showHeader = false,
-                    modifier = Modifier.weight(1f),
-                )
-
-                else -> TasksPane(
-                    state = state,
-                    showHeader = false,
-                    onRetry = viewModel::refresh,
-                    viewModel = viewModel,
-                    onEdit = { todo ->
-                        if (todo.startLine > 0) {
-                            editingTodo = todo
-                            editorOpen = true
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        FloatingActionButton(
-            onClick = {
-                if (state.selectedList == null) {
-                    newListOpen = true
-                } else {
-                    openAddTodo()
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(18.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ) {
-            Icon(
-                Icons.Default.Add,
-                contentDescription = if (state.selectedList == null) "New list" else "Add todo",
-            )
-        }
-    }
-
-    if (newListOpen) {
-        NewListDialog(
-            onDismiss = { newListOpen = false },
-            onCreate = { name ->
-                newListOpen = false
-                viewModel.createList(name)
-            },
-        )
-    }
-
-    if (editorOpen) {
-        TodoEditorDialog(
-            todo = editingTodo,
-            onDismiss = { editorOpen = false },
-            onSave = { draft ->
-                viewModel.saveTask(editingTodo, draft)
-                editorOpen = false
-            },
-            onDelete = editingTodo?.let { todo ->
-                {
-                    viewModel.deleteTask(todo)
-                    editorOpen = false
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun ListsPane(
-    lists: List<TodoList>,
-    selected: TodoList?,
-    loading: Boolean,
-    error: String?,
-    creatingPath: String?,
-    onSelect: (TodoList) -> Unit,
-    onCreateList: () -> Unit,
-    onRetry: () -> Unit,
-    showHeader: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        if (showHeader) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Lists",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onCreateList) {
-                    Icon(Icons.Default.Add, contentDescription = "New list")
-                }
-            }
-        }
-        when {
-            loading && lists.isEmpty() -> LoadingState("Loading lists…")
-            error != null && lists.isEmpty() -> ErrorState(error, onRetry = onRetry)
-            lists.isEmpty() -> EmptyState(
-                icon = Icons.Outlined.Checklist,
-                title = "No todo lists",
-                message = "Create TODO.md, job.TODO.md, or add a list here.",
-                actionLabel = "Create list",
-                onAction = onCreateList,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(lists, key = { it.relativePath }) { list ->
-                    TodoListCard(
-                        list = list,
-                        selected = selected?.relativePath == list.relativePath,
-                        creating = creatingPath == list.relativePath,
-                        onClick = { onSelect(list) },
-                    )
-                }
-                item { Spacer(Modifier.height(88.dp)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TodoListCard(
-    list: TodoList,
-    selected: Boolean,
-    creating: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            ) { lists(state, viewModel::selectList) { namingList = true } }
         },
-        shape = RoundedCornerShape(14.dp),
-        onClick = { if (!creating) onClick() },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Checklist,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = list.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = list.relativePath,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                if (creating) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(13.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = "Creating…",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = if (list.openCount == 0) "No open todos" else "${list.openCount} open",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (list.overdueCount > 0) {
-                            Text(
-                                text = "${list.overdueCount} overdue",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
+        detail = {
+            val list = rememberDetail(state.selectedList)
+            if (list == null) {
+                EmptyState(Lucide.ListTodo, "Select a list", "Choose a todo list on the left.")
+            } else {
+                ListTone(list) {
+                    TodoPage(list, state, viewModel, refreshing, onRefresh) { editing = EditedTodo(it) }
                 }
             }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TasksPane(
-    state: TasksUiState,
-    showHeader: Boolean,
-    onRetry: () -> Unit,
-    viewModel: TasksViewModel,
-    onEdit: (TodoItem) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val list = state.selectedList ?: return
-    val visible = state.visibleTasks()
-
-    Column(modifier = modifier) {
-        if (showHeader) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = list.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = list.relativePath,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = "${state.openCount} open",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = state.hideFuture,
-                onClick = { viewModel.setHideFuture(!state.hideFuture) },
-                label = { Text("Hide future", style = MaterialTheme.typography.labelMedium) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Outlined.FilterList,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    selectedLabelColor = MaterialTheme.colorScheme.primary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-            Spacer(Modifier.weight(1f))
-            if (state.overdueCount > 0) {
-                Text(
-                    text = "${state.overdueCount} overdue",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-
-        when {
-            state.isLoadingTasks && state.tasks.isEmpty() -> LoadingState("Loading todos…")
-            state.error != null && state.tasks.isEmpty() -> ErrorState(state.error, onRetry = onRetry)
-            visible.isEmpty() -> EmptyState(
-                icon = Icons.Outlined.Checklist,
-                title = if (state.hideFuture) "Nothing due right now" else "No todos yet",
-                message = if (state.hideFuture) {
-                    "Future todos are hidden."
-                } else {
-                    "Add your first todo with the + button."
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(
-                    visible,
-                    key = { it.startLine },
-                    contentType = { "todo" },
-                ) { todo ->
-                    TodoRow(
-                        todo = todo,
-                        onToggle = { completed -> viewModel.toggle(todo, completed) },
-                        onClick = { onEdit(todo) },
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 56.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    )
-                }
-                item { Spacer(Modifier.height(88.dp)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewListDialog(
-    onDismiss: () -> Unit,
-    onCreate: (String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New todo list") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("List name") },
-                    placeholder = { Text("job") },
-                    singleLine = true,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Creates job.TODO.md. Use main for TODO.md.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onCreate(name) },
-                enabled = name.isNotBlank(),
-            ) { Text("Create") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+
+    if (namingList) {
+        NameDialog(
+            "New list",
+            "List name",
+            viewModel::createList,
+            onDismiss = { namingList = false },
+            hint = "“job” creates job.TODO.md in the vault.",
+        )
+    }
+    editing?.let { (todo) ->
+        TodoEditorSheet(
+            todo,
+            onSave = { viewModel.saveTask(todo, it) },
+            onDelete = { todo?.let(viewModel::deleteTask) },
+            onDismiss = { editing = null },
+        )
+    }
+}
+
+private data class EditedTodo(val todo: TodoItem?)
+
+private fun LazyGridScope.lists(state: TasksUiState, onSelect: (TodoList) -> Unit, onCreate: () -> Unit) {
+    if (state.lists.isEmpty()) {
+        wide {
+            if (state.isLoadingLists) {
+                LoadingState()
+            } else {
+                EmptyState(Lucide.ListTodo, "No todo lists", "Lists are TODO.md and *.TODO.md files in your vault.") {
+                    Pill("Create list", onCreate, icon = Lucide.Plus)
+                }
+            }
+        }
+    }
+    items(state.lists, key = { it.relativePath }) { list ->
+        ListTile(
+            list,
+            selected = LocalWide.current && list.relativePath == state.selectedList?.relativePath,
+            enabled = list.relativePath != state.creatingListPath,
+            modifier = Modifier.animateItem(),
+        ) { onSelect(list) }
+    }
+}
+
+@Composable
+private fun ListTone(list: TodoList, content: @Composable () -> Unit) =
+    if (list.isMain) content() else Toned(list.name, content)
+
+@Composable
+private fun ListTile(list: TodoList, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    ListTone(list) {
+        val palette = LocalPalette.current
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            modifier.padding(bottom = 10.dp).pressable(shape, enabled, onClick)
+                .fillMaxWidth().height(112.dp).background(palette.tile)
+                .border(2.dp, if (selected) palette.primary else Color.Transparent, shape)
+                .padding(14.dp),
+            Arrangement.SpaceBetween,
+        ) {
+            Text(list.name, style = poster(28.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (list.openCount == 0) "All done" else "${list.openCount} open", style = SmallStrong)
+                if (list.overdueCount > 0) {
+                    Text("${list.overdueCount} overdue", color = palette.danger, style = SmallStrong)
+                }
+            }
+        }
+    }
+
+@Composable
+private fun TodoPage(
+    list: TodoList,
+    state: TasksUiState,
+    viewModel: TasksViewModel,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onEdit: (TodoItem?) -> Unit,
+) = Box(Modifier.fillMaxSize()) {
+    val (done, open) = state.visibleTasks().partition { it.completed }
+    val overdue = list.overdueCount.takeIf { it > 0 }?.let { "$it overdue" }
+    Page(
+        list.name,
+        meta = facts("${list.openCount} open", overdue),
+        onBack = if (LocalWide.current) null else viewModel::closeList,
+        refreshing = refreshing,
+        onRefresh = onRefresh,
+        actions = {
+            Pill(
+                "Hide future",
+                { viewModel.setHideFuture(!state.hideFuture) },
+                Modifier.padding(end = 8.dp),
+                style = if (state.hideFuture) ButtonStyle.PRIMARY else ButtonStyle.OUTLINE,
+            )
+        },
+    ) {
+        when {
+            state.isLoadingTasks -> wide { LoadingState() }
+            open.isEmpty() && done.isEmpty() -> wide {
+                EmptyState(
+                    Lucide.ListTodo,
+                    if (state.tasks.isEmpty()) "No todos yet" else "Nothing due",
+                    if (state.tasks.isEmpty()) "Add the first one with the plus button." else "Future todos are hidden.",
+                )
+            }
+        }
+        todos(open, viewModel, state, onEdit)
+        if (done.isNotEmpty()) wide("done") { SectionTitle("Done", Modifier.animateItem()) }
+        todos(done, viewModel, state, onEdit)
+    }
+    IconAction(
+        Lucide.Plus,
+        "Add todo",
+        { onEdit(null) },
+        Modifier.align(Alignment.BottomEnd).padding(20.dp),
+        size = 60.dp,
+        iconSize = 26.dp,
+        style = ButtonStyle.PRIMARY,
+    )
+}
+
+private fun LazyGridScope.todos(
+    todos: List<TodoItem>,
+    viewModel: TasksViewModel,
+    state: TasksUiState,
+    onEdit: (TodoItem) -> Unit,
+) = items(todos, key = { it.startLine }, contentType = { "todo" }) { todo ->
+    TodoRow(todo, { viewModel.toggle(todo) }, { if (state.canEdit(todo)) onEdit(todo) }, Modifier.animateItem())
+}
+
+@Composable
+fun TodoRow(todo: TodoItem, onToggle: () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    Row(modifier.fillMaxWidth().pressable(RoundedCornerShape(14.dp), onClick = onClick)) {
+        CheckCircle(todo, onToggle)
+        Column(
+            Modifier.weight(1f).padding(top = 11.dp, bottom = 8.dp, end = 8.dp),
+            Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                todo.title.ifBlank { "Untitled" },
+                color = if (todo.completed) palette.muted else palette.foreground,
+                style = Body,
+                textDecoration = if (todo.completed) TextDecoration.LineThrough else null,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (todo.body.isNotBlank()) {
+                Text(todo.body, color = palette.muted, style = Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            todo.due?.let { due ->
+                val color = when {
+                    todo.isOverdue() -> palette.danger
+                    todo.completed -> palette.muted
+                    else -> palette.tint
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Lucide.CalendarClock, null, Modifier.size(14.dp), color)
+                    Text(formatDue(due), color = color, style = SmallStrong)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckCircle(todo: TodoItem, onToggle: () -> Unit) {
+    val palette = LocalPalette.current
+    Box(
+        Modifier.offset(x = -CheckInset).size(44.dp).clip(CircleShape)
+            .toggleable(todo.completed, role = Role.Checkbox) { onToggle() }
+            .semantics { contentDescription = "Todo: ${todo.title}" },
+        Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(24.dp)
+                .background(if (todo.completed) palette.primary else Color.Transparent, CircleShape)
+                .border(2.dp, if (todo.completed) palette.primary else palette.muted, CircleShape),
+            Alignment.Center,
+        ) {
+            if (todo.completed) Icon(Lucide.Check, null, Modifier.size(15.dp), palette.onPrimary)
+        }
+    }
+}
+
+fun formatDue(due: LocalDateTime, now: LocalDateTime = LocalDateTime.now()): String {
+    val day = when (ChronoUnit.DAYS.between(now.toLocalDate(), due.toLocalDate())) {
+        0L -> "Today"
+        1L -> "Tomorrow"
+        -1L -> "Yesterday"
+        else -> due.format(DAY)
+    }
+    return "$day ${due.format(TIME)}"
 }

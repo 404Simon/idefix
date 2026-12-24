@@ -2,7 +2,6 @@ package dev.idefix.app.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownLinesTest {
@@ -36,7 +35,6 @@ class MarkdownLinesTest {
         val offset = MarkdownLines.offsetForLine(text, 2)
         assertEquals(6, offset)
         assertEquals(2, MarkdownLines.lineNumberForOffset(text, offset))
-        assertEquals("second", MarkdownLines.lineText(text, 2))
     }
 
     @Test
@@ -57,11 +55,5 @@ class MarkdownLinesTest {
     fun lineCountHandlesEmpty() {
         assertEquals(1, MarkdownLines.lineCount(""))
         assertEquals(2, MarkdownLines.lineCount("a\nb"))
-    }
-
-    @Test
-    fun ensureTrailingNewlineRespectsConvention() {
-        assertTrue(MarkdownLines.ensureTrailingNewline("a\r\nb").endsWith("b\r\n"))
-        assertTrue(MarkdownLines.ensureTrailingNewline("a\nb\n").endsWith("b\n"))
     }
 }

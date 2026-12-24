@@ -1,10 +1,5 @@
 package dev.idefix.app.util
 
-/**
- * Line/offset helpers that never normalise content. Editing operations use
- * offsets into the original string so CRLF files and unrelated lines survive
- * untouched.
- */
 object MarkdownLines {
 
     data class LineRange(
@@ -37,38 +32,22 @@ object MarkdownLines {
         return result
     }
 
-    fun lineCount(text: String): Int = split(text).size.coerceAtLeast(if (text.isEmpty()) 1 else 1)
-
-    fun lineRange(text: String, lineNumber: Int): LineRange? =
-        split(text).firstOrNull { it.number == lineNumber }
-
-    fun lineText(text: String, lineNumber: Int): String? =
-        lineRange(text, lineNumber)?.text
+    fun lineCount(text: String): Int = text.count { it == '\n' } + if (text.endsWith('\n')) 0 else 1
 
     fun offsetForLine(text: String, lineNumber: Int): Int {
-        val clamped = lineNumber.coerceAtLeast(1)
-        return split(text).firstOrNull { it.number == clamped }?.start ?: text.length
+        var offset = 0
+        repeat(lineNumber - 1) {
+            offset = text.indexOf('\n', offset) + 1
+            if (offset == 0) return text.length
+        }
+        return offset
     }
 
-    fun lineNumberForOffset(text: String, offset: Int): Int {
-        val clamped = offset.coerceIn(0, text.length)
-        var line = 1
-        var index = 0
-        while (index < clamped) {
-            if (text[index] == '\n') line++
-            index++
-        }
-        return line
-    }
+    fun lineNumberForOffset(text: String, offset: Int): Int =
+        (0 until offset.coerceIn(0, text.length)).count { text[it] == '\n' } + 1
 
     fun detectNewline(text: String): String = if (text.contains("\r\n")) "\r\n" else "\n"
 
-    fun ensureTrailingNewline(text: String): String {
-        if (text.isEmpty()) return text
-        return if (text.endsWith("\n")) text else text + detectNewline(text)
-    }
-
-    /** Returns a one-based line number for the first occurrence of [needle]. */
     fun findLine(text: String, needle: String, ignoreCase: Boolean = true): Int? {
         if (needle.isEmpty()) return null
         val index = text.indexOf(needle, ignoreCase = ignoreCase)

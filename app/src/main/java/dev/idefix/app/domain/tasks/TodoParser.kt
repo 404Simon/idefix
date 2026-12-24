@@ -7,21 +7,6 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
-/**
- * Parses the todo-list Markdown format:
- *
- * ```markdown
- * - [ ] Buy milk
- *   due: 2026-10-30 18:00
- *   Oat milk, not soy.
- * - [x] Finished task
- * ```
- *
- * A task starts with an unindented Markdown checkbox. Indented lines belong
- * to the task. The first indented `due:` line is metadata; all other indented
- * lines are the task body. Blank lines inside a body are preserved, while
- * trailing blank lines are not part of the task.
- */
 object TodoParser {
 
     private val taskLine = Regex("""^[-*+][ \t]+\[([ xX])][ \t]+(.*)$""")
@@ -29,49 +14,6 @@ object TodoParser {
     private val dueFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     private val dueFormatterIso = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
     private val dateOnlyFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-
-    data class TaskHeader(
-        val completed: Boolean,
-        val title: String,
-    )
-
-    data class Block(
-        val startLine: Int,
-        val endLine: Int,
-    )
-
-    fun parseHeader(line: String): TaskHeader? {
-        val match = taskLine.matchEntire(line) ?: return null
-        return TaskHeader(
-            completed = match.groupValues[1].equals("x", ignoreCase = true),
-            title = match.groupValues[2].trim(),
-        )
-    }
-
-    fun blocks(content: String): List<Block> = parseBlocks(content).map {
-        Block(startLine = it.startLine, endLine = it.endLine)
-    }
-
-    fun parse(
-        content: String,
-        fileId: Long,
-        uri: String,
-        relativePath: String,
-        filename: String,
-    ): List<TodoItem> = parseBlocks(content).map {
-        TodoItem(
-            fileId = fileId,
-            uri = uri,
-            relativePath = relativePath,
-            filename = filename,
-            startLine = it.startLine,
-            endLine = it.endLine,
-            title = it.title,
-            body = it.body.joinToString("\n").trimEnd(),
-            completed = it.completed,
-            due = it.due,
-        )
-    }
 
     fun formatDue(value: LocalDateTime): String = value.format(dueFormatter)
 
@@ -90,8 +32,8 @@ object TodoParser {
         }.firstOrNull()
     }
 
-    private fun parseBlocks(content: String): List<BuiltTask> {
-        val tasks = ArrayList<BuiltTask>()
+    fun parse(content: String): List<TodoItem> {
+        val tasks = ArrayList<TodoItem>()
         var builder: Builder? = null
         var lastContentLine = 0
         var pendingBlankLines = 0
@@ -116,13 +58,13 @@ object TodoParser {
             }
             if (fence != null) continue
 
-            val header = parseHeader(line)
+            val header = taskLine.matchEntire(line)
             if (header != null) {
                 builder?.let { tasks.add(it.finish(lastContentLine)) }
                 builder = Builder(
                     startLine = lineNumber,
-                    completed = header.completed,
-                    title = header.title,
+                    completed = header.groupValues[1].equals("x", ignoreCase = true),
+                    title = header.groupValues[2].trim(),
                 )
                 lastContentLine = lineNumber
                 pendingBlankLines = 0
@@ -166,29 +108,20 @@ object TodoParser {
         else -> line.trimStart()
     }
 
-    private data class Builder(
+    private class Builder(
         val startLine: Int,
         val completed: Boolean,
         val title: String,
         var due: LocalDateTime? = null,
         val body: MutableList<String> = ArrayList(),
     ) {
-        fun finish(endLine: Int): BuiltTask = BuiltTask(
+        fun finish(endLine: Int) = TodoItem(
             startLine = startLine,
             endLine = endLine.coerceAtLeast(startLine),
             title = title,
-            body = body,
+            body = body.joinToString("\n").trimEnd(),
             completed = completed,
             due = due,
         )
     }
-
-    private data class BuiltTask(
-        val startLine: Int,
-        val endLine: Int,
-        val title: String,
-        val body: List<String>,
-        val completed: Boolean,
-        val due: LocalDateTime?,
-    )
 }
