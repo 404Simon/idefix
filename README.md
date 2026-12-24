@@ -61,35 +61,20 @@ storage permission is requested.
 
 ## Features
 
-- The app opens on the Tasks tab, which is the first item in the bottom
-  navigation bar (or navigation rail). Notes, Lectures and Settings follow.
-- Neovim-style first-key search commands when the field is empty: `f` filename,
-  `g` full-text grep, `n` new note from a slugified title, `m` files starting
-  with `Modul_`. The active command is shown in the leading slot of the field.
-- Fuzzy filename search, ranked exact → prefix → contains → subsequence/fuzzy.
-- FTS5 full-text search with relevance ranking and snippets, using the bundled
-  SQLite driver (FTS5 support is verified by an instrumentation test).
-- Grep-style literal search and JVM regex search with line numbers and context.
-- Search results always open in the reading view; a matching line only places
-  the source caret when you explicitly switch to editing.
-- Markdown preview with GFM support through
-  `multiplatform-markdown-renderer-m3`; task lists, tables, code fences and links.
-- YAML frontmatter is shown as a compact, collapsible metadata card with field rows,
-  tag chips and long values; the raw block is preserved in source mode.
-- Preview typography is tuned for phone reading instead of using display-size
-  headings: H1 27sp, H2 22sp, H3 19sp, body 16sp.
-- Plain-source editing with explicit save, find-in-note, cursor/scroll restoration
-  and external-modification detection before overwrite.
-- Dedicated todo lists stored as `TODO.md` or `<name>.TODO.md` files. The Tasks
-  tab shows the lists (Main, Job, …) and opens each one as a structured todo list
-  with add, edit, delete, checkbox, title, body, due date and due time.
-- A single on/off *Hide future* filter hides todos whose due moment is still in
-  the future. Undated and overdue todos stay visible.
-- Todo lists are read from the local index cache rather than the SAF provider,
-  so opening and switching lists is instant. Writes still go to the Markdown
-  file and refresh its index entry immediately.
-- Todo actions update the UI first and reconcile with the file afterwards.
-- Todo files use a plain-Markdown format that remains readable outside the app:
+- The app opens on Tasks. Notes and Lectures are the other two tabs. Settings
+  opens from the gear in each tab's header.
+- Search by filename (fuzzy), full text (FTS5, ranked), exact text or regex.
+  Chips under the search field switch between them.
+- First-key commands when the search field is empty: `f` filename, `g` full
+  text, `m` files starting with `Modul_`, `n` new note from a slugified title.
+- Markdown preview with GFM tables, task lists and code fences. YAML
+  frontmatter is shown as a collapsible card.
+- Source editing with explicit save, highlighted find-in-note, restored cursor
+  and scroll position, and a conflict dialog when another app changed the file.
+- Relative Markdown links open the linked note, including `../` paths.
+- Todo lists are `TODO.md` and `<name>.TODO.md` files. Todos have a title,
+  details and a due date. *Hide future* hides todos that are not due yet.
+- Todo changes show immediately and are then written to the file:
 
   ```markdown
   - [ ] Buy milk
@@ -97,51 +82,41 @@ storage permission is requested.
     Oat milk, not soy.
   ```
 
-- Recent notes, cursor positions and scroll positions stored in the local Room
-  database, with a configurable history limit. Recent notes appear on the Notes
-  page when the search field is empty, and history can be cleared from Settings.
-- A separate Lectures folder with its own persisted SAF permission, selectable
-  from the Lectures tab or Settings. Every top-level subfolder is shown as one
-  lecture. Inside a lecture, folders and files are browsed with breadcrumbs and
-  a name filter; PDFs and other binary files open in the system viewer, while
-  code and text files open in a built-in monospace reader. A folder such as
-  `~/Vorlesungen` can be synced into the device and left untouched by the app.
-- Adaptive Material 3 layout: bottom navigation below 840dp, navigation rail and
-  list/detail panes from 840dp; two panes from 600dp. The Tasks tab uses the same
-  breakpoint: lists and todos share the inner display, while the cover display
-  navigates from lists to todos with a back action. Lectures uses the same
-  list/detail split.
-- Matcha dark sea theme by default (the btop palette), with a true-black canvas
-  and near-black sea-glass surfaces for AMOLED displays; system, light and the
-  original dark theme, plus dynamic Material You color, are selectable.
+- "All notes" lists every indexed note with a filter, and creates notes in an
+  existing folder with a path such as `Projects/Plan`.
+- Lectures reads a separate folder. Every top-level subfolder is one lecture.
+  Text and code open in the app, other files open in their own app.
+- From 600dp the app shows a navigation rail and two panes. Below that it shows
+  one pane and a bottom bar.
+- Matcha dark palette on true black, and a matching light palette.
 - Keyboard shortcuts: `Ctrl+K` search, `Ctrl+S` save, `Ctrl+F` find in note,
-  `Escape` close/back, arrow keys and `Enter` in search results.
+  `Escape` close, arrow keys and `Enter` in search results.
 
 ## Architecture
 
 ```text
 app/src/main/java/dev/idefix/app/
 ├── data/
-│   ├── database/     Room entities, DAOs, manually created FTS5 table
-│   ├── index/        scanning/reconciliation, rename detection
-│   ├── lectures/     separate SAF tree for lecture material
-│   ├── recents/      recent files, positions, searches
-│   ├── search/       filename, FTS5, literal and regex search
+│   ├── database/     Room entities, DAOs, FTS5 table
+│   ├── index/        vault scan, reconciliation, rename detection
+│   ├── lectures/     lectures folder
+│   ├── recents/      recent notes and reading positions
+│   ├── saf/          Storage Access Framework access shared by both folders
+│   ├── search/       filename, FTS5, exact and regex search
 │   ├── settings/     DataStore preferences
-│   ├── tasks/        todo-list persistence and safe block updates
-│   └── vault/        SAF recursive scanner and file operations
-├── domain/
-│   ├── model/        immutable models
-│   ├── repository/   UI-independent repository interfaces
-│   ├── search/       pure filename/FTS/content search helpers
-│   ├── tasks/        todo-list Markdown parser/editor
-│   └── editor/       external-change save guard
-├── ui/               Compose screens, view models, theme, components
-└── util/             line preservation, hashing, MIME helpers
+│   ├── tasks/        todo lists
+│   └── vault/        notes in the vault folder
+├── domain/           models, repository interfaces, search and todo logic
+├── sync/             app-wide sync indicator
+├── ui/               screens, view models, theme, components
+└── util/             lines, frontmatter, hashing, file names
 ```
 
-`AppContainer` performs manual dependency injection. All file access, scanning,
-indexing, search and todo work runs off the main thread with coroutines.
+`AppContainer` wires the dependencies. `Messages` carries every snackbar text.
+`IndexRepository.revision` changes after each index write, and the search and
+tasks view models reload when it does.
+
+The Figtree and Sofia Sans fonts are downloaded from Google Fonts at build time.
 
 ### Data integrity
 
@@ -153,17 +128,17 @@ indexing, search and todo work runs off the main thread with coroutines.
 - The full-text index doubles as the read cache for todo lists. Every todo write
   reindexes its file, and the normal index reconciliation updates the cache when
   files change outside the app.
-- The sync button in Tasks reconciles the vault index before refreshing the
-  view, so external Markdown changes are picked up. In the other direction,
-  todo actions already write to Markdown and refresh the index immediately.
+- The sync button and pull to refresh read only the notes that changed. Rebuild
+  in Settings reads all of them.
 - A shared `SyncCoordinator` exposes one app-wide sync state. It covers full
   index reconciliation as well as per-file reindexing and queued todo writes,
   so Search and Tasks show the same spinner whenever background work is active.
 - Saves read the file from the provider first; an external change produces a
   conflict dialog with **Reload** and explicit **Overwrite** options.
-- A failed scan does not drop the previous index. Stale records are removed only
-  after a scan completes successfully.
-- The index can be rebuilt from the vault from Search or Settings.
+- Notes in a folder that cannot be read keep their index entries and history. A
+  vault that cannot be read leaves the index untouched.
+- Files are saved only through a provider mode that truncates, so a shorter note
+  never keeps old bytes at its end.
 
 ## Known limitations
 
