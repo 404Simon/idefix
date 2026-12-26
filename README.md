@@ -55,6 +55,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n dev.idefix.app/.MainActivity
 ```
 
+Sign release builds with your own key, then install and compile them. Without the
+last command the app runs uncompiled and its animations stutter.
+
+```bash
+adb install --no-incremental -r idefix.apk
+adb shell am start -n dev.idefix.app/.MainActivity
+adb shell cmd package compile -m speed -f dev.idefix.app
+```
+
 The first launch asks for a vault folder through `ACTION_OPEN_DOCUMENT_TREE`.
 Read/write access is persisted with `takePersistableUriPermission`. No broad
 storage permission is requested.
