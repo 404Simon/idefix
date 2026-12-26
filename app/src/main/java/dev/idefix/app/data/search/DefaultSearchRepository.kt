@@ -60,10 +60,10 @@ class DefaultSearchRepository(
         }
     }
 
-    override suspend fun notes(): List<IndexedNote> {
+    override suspend fun notes(): List<IndexedNote> = withContext(Dispatchers.Default) {
         val revision = index.revision.value
-        listing?.takeIf { it.revision == revision && !index.state.value.isRunning }?.let { return it.notes }
-        return fileDao.getAll()
+        listing?.takeIf { it.revision == revision && !index.state.value.isRunning }?.let { return@withContext it.notes }
+        fileDao.getAll()
             .map { IndexedNote(it.id, it.uri, it.relativePath, it.lastModified) }
             .also { listing = Listing(revision, it) }
     }

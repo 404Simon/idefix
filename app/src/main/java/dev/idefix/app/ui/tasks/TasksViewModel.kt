@@ -21,15 +21,16 @@ import java.time.LocalDateTime
 
 data class TasksUiState(
     val lists: List<TodoList> = emptyList(),
-    val selectedList: TodoList? = null,
-    val tasks: List<TodoItem> = emptyList(),
+    val selectedPath: String? = null,
     val hideFuture: Boolean = false,
-    val isLoadingLists: Boolean = true,
-    val isLoadingTasks: Boolean = false,
+    val isLoading: Boolean = true,
     val pendingLines: Set<Int> = emptySet(),
     val creatingListPath: String? = null,
 ) {
-    fun visibleTasks(now: LocalDateTime = LocalDateTime.now()): List<TodoItem> =
+    val selectedList: TodoList? get() = lists.firstOrNull { it.relativePath == selectedPath }
+    val tasks: List<TodoItem> get() = selectedList?.tasks.orEmpty()
+
+    fun visible(tasks: List<TodoItem>, now: LocalDateTime = LocalDateTime.now()): List<TodoItem> =
         if (hideFuture) tasks.filterNot { it.isInTheFuture(now) } else tasks
 
     fun canEdit(task: TodoItem): Boolean = task.startLine > 0 && task.startLine !in pendingLines
@@ -58,17 +59,9 @@ class TasksViewModel(
         loading = viewModelScope.launch { messages.attempt { load() } }
     }
 
-    fun selectList(list: TodoList) {
-        if (_state.value.selectedList?.relativePath == list.relativePath) return
-        _state.update {
-            it.copy(selectedList = list, tasks = emptyList(), pendingLines = emptySet(), isLoadingTasks = true)
-        }
-        refresh()
-    }
+    fun selectList(list: TodoList) = select(list.relativePath)
 
-    fun closeList() = _state.update {
-        it.copy(selectedList = null, tasks = emptyList(), pendingLines = emptySet(), isLoadingTasks = false)
-    }
+    fun closeList() = select(null)
 
     fun setHideFuture(enabled: Boolean) = _state.update { it.copy(hideFuture = enabled) }
 
@@ -93,17 +86,17 @@ class TasksViewModel(
         }
         _state.update { it.copy(creatingListPath = path).withCreatingList() }
         write {
-            val created = try {
-                todos.createList(name)
+            try {
+                val created = todos.createList(name)
+                _state.update { it.without(path).withList(created).copy(selectedPath = it.selectedPath ?: path) }
             } finally {
-                _state.update { state ->
-                    state.copy(lists = state.lists.filterNot { it.relativePath == path }, creatingListPath = null)
-                }
-            }
-            if (_state.value.selectedList == null) {
-                _state.update { it.copy(selectedList = created, isLoadingTasks = true) }
+                _state.update { it.copy(creatingListPath = null) }
             }
         }
+    }
+
+    private fun select(path: String?) = _state.update {
+        if (it.selectedPath == path) it else it.copy(selectedPath = path, pendingLines = emptySet())
     }
 
     private fun addTask(draft: TodoDraft) {
@@ -142,17 +135,8 @@ class TasksViewModel(
 
     private suspend fun load() {
         val lists = todos.loadLists()
-        val selectedPath = _state.value.selectedList?.relativePath
-        val selected = lists.firstOrNull { it.relativePath == selectedPath }
-        val tasks = selected?.let { todos.loadTasks(it) }.orEmpty()
         _state.update { state ->
-            if (state.selectedList?.relativePath != selectedPath) {
-                state.copy(lists = lists, isLoadingLists = false).withCreatingList()
-            } else {
-                state.copy(lists = lists, selectedList = selected, isLoadingLists = false, isLoadingTasks = false)
-                    .withCreatingList()
-                    .withTasks(state.keepPending(tasks))
-            }
+            state.copy(lists = lists, isLoading = false).run { withTasks(state.keepPending(tasks)) }.withCreatingList()
         }
     }
 
@@ -165,20 +149,15 @@ class TasksViewModel(
     private fun TasksUiState.withCreatingList(): TasksUiState {
         val path = creatingListPath ?: return this
         if (lists.any { it.relativePath == path }) return this
-        return copy(lists = (lists + TodoList(0, "", path)).sortedWith(TodoList.displayOrder))
+        return withList(TodoList(0, "", path))
     }
 
-    private fun TasksUiState.withTasks(tasks: List<TodoItem>, pendingLines: Set<Int> = this.pendingLines): TasksUiState {
-        val now = LocalDateTime.now()
-        val selected = selectedList?.copy(
-            openCount = tasks.count { !it.completed },
-            overdueCount = tasks.count { it.isOverdue(now) },
-        )
-        return copy(
-            tasks = tasks,
-            pendingLines = pendingLines,
-            selectedList = selected,
-            lists = lists.map { if (it.relativePath == selected?.relativePath) selected else it },
-        )
-    }
+    private fun TasksUiState.withList(list: TodoList) = copy(lists = (lists + list).sortedWith(TodoList.displayOrder))
+
+    private fun TasksUiState.without(path: String) = copy(lists = lists.filterNot { it.relativePath == path })
+
+    private fun TasksUiState.withTasks(tasks: List<TodoItem>, pendingLines: Set<Int> = this.pendingLines) = copy(
+        pendingLines = pendingLines,
+        lists = lists.map { if (it.relativePath == selectedPath) it.copy(tasks = tasks) else it },
+    )
 }

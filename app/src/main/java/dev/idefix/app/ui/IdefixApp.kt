@@ -2,6 +2,8 @@ package dev.idefix.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -30,13 +32,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -80,14 +84,14 @@ import com.composables.icons.lucide.Settings
 import dev.idefix.app.AppContainer
 import dev.idefix.app.domain.model.IndexState
 import dev.idefix.app.domain.model.NoteRef
+import dev.idefix.app.ui.components.FadeIn
+import dev.idefix.app.ui.components.FadeOut
 import dev.idefix.app.ui.components.Frame
 import dev.idefix.app.ui.components.IconAction
 import dev.idefix.app.ui.components.ListDetail
 import dev.idefix.app.ui.components.LoadingState
 import dev.idefix.app.ui.components.LocalWide
 import dev.idefix.app.ui.components.Spinner
-import dev.idefix.app.ui.components.TabEnter
-import dev.idefix.app.ui.components.TabExit
 import dev.idefix.app.ui.components.gentle
 import dev.idefix.app.ui.components.pushEnter
 import dev.idefix.app.ui.components.pushExit
@@ -153,7 +157,7 @@ fun IdefixApp(app: AppContainer, state: AppUiState, viewModel: AppViewModel) {
             Startup.Loading -> LoadingState(Modifier.align(Alignment.Center))
             is Startup.Welcome -> WelcomeScreen(state.startup.error) { vaultPicker.launch(null) }
             Startup.Ready -> CompositionLocalProvider(LocalWide provides (maxWidth >= WideWidth)) {
-                Shell(app, state, viewModel, { vaultPicker.launch(null) }, { lecturePicker.launch(null) })
+                Shell(app, viewModel, { vaultPicker.launch(null) }, { lecturePicker.launch(null) })
             }
         }
         SnackbarHost(
@@ -167,7 +171,6 @@ fun IdefixApp(app: AppContainer, state: AppUiState, viewModel: AppViewModel) {
 @Composable
 private fun Shell(
     app: AppContainer,
-    state: AppUiState,
     viewModel: AppViewModel,
     onSelectVault: () -> Unit,
     onSelectLectures: () -> Unit,
@@ -175,24 +178,25 @@ private fun Shell(
     val nav = rememberNavController()
     val wide = LocalWide.current
     val documents = viewModel { DocumentViewModel(app.vault, app.index, app.recents, app.messages) }
-    val document by documents.state.collectAsStateWithLifecycle()
+    val document = documents.state.collectAsStateWithLifecycle()
+    val documentOpen by remember { derivedStateOf { document.value.isOpen } }
     val entry by nav.currentBackStackEntryAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.TASKS) }
     LaunchedEffect(entry) { Tab.entries.firstOrNull { entry.isAt(it) }?.let { tab = it } }
-    val readingNote = entry.isAt(Tab.NOTES) && document.isOpen
+    val readingNote = entry.isAt(Tab.NOTES) && documentOpen
     var focusSearch by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     fun openSearch() {
-        if (!wide && document.isOpen) documents.close()
+        if (!wide && documentOpen) documents.close()
         nav.switchTo(Tab.NOTES)
         focusSearch = true
     }
 
     Column(
         Modifier.fillMaxSize().focusRequester(focus).focusable()
-            .onPreviewKeyEvent { handleShortcut(it, document, documents, readingNote, ::openSearch) }
+            .onPreviewKeyEvent { handleShortcut(it, documents, readingNote, ::openSearch) }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .imePadding(),
     ) {
@@ -202,23 +206,19 @@ private fun Shell(
             ),
         ) {
             if (wide) Rail(tab, nav::switchTo)
-            Pages(app, state, viewModel, nav, documents, document, onSelectVault, onSelectLectures, focusSearch) {
-                focusSearch = false
-            }
+            Pages(app, viewModel, nav, documents, onSelectVault, onSelectLectures, focusSearch) { focusSearch = false }
         }
         if (!wide && !readingNote && !WindowInsets.isImeVisible) TabBar(tab, nav::switchTo)
     }
-    DocumentDialogs(document, documents)
+    DocumentDialogs(documents)
 }
 
 @Composable
 private fun Pages(
     app: AppContainer,
-    state: AppUiState,
     viewModel: AppViewModel,
     nav: NavHostController,
     documents: DocumentViewModel,
-    document: DocumentUiState,
     onSelectVault: () -> Unit,
     onSelectLectures: () -> Unit,
     focusSearch: Boolean,
@@ -227,12 +227,9 @@ private fun Pages(
     val tasks = viewModel { TasksViewModel(app.todos, app.sync, app.messages, app.index.revision) }
     val search = viewModel { SearchViewModel(app.search, app.recents, app.settings, app.index.revision) }
     val lectures = viewModel { LecturesViewModel(app.lectures) }
-    val tasksState by tasks.state.collectAsStateWithLifecycle()
-    val searchState by search.state.collectAsStateWithLifecycle()
-    val lecturesState by lectures.state.collectAsStateWithLifecycle()
-    val refreshing = state.sync.index.isRunning
     val settingsAction = @Composable { IconAction(Lucide.Settings, "Settings", { nav.push(SettingsRoute) }) }
     val syncActions: @Composable RowScope.() -> Unit = {
+        val state by viewModel.state.collectAsStateWithLifecycle()
         SyncAction(state.sync, viewModel::reconcile, viewModel::cancelIndexing)
         settingsAction()
     }
@@ -244,13 +241,19 @@ private fun Pages(
     NavHost(
         nav,
         TasksRoute,
-        enterTransition = { if (targetState.isTab()) TabEnter else pushEnter(back = false) },
-        exitTransition = { if (targetState.isTab()) TabExit else pushExit(back = false) },
-        popEnterTransition = { if (initialState.isTab()) TabEnter else pushEnter(back = true) },
-        popExitTransition = { if (initialState.isTab()) TabExit else pushExit(back = true) },
+        enterTransition = { if (targetState.isTab()) FadeIn else pushEnter(back = false) },
+        exitTransition = { if (targetState.isTab()) ExitTransition.KeepUntilTransitionsFinished else pushExit(back = false) },
+        popEnterTransition = { if (initialState.isTab()) EnterTransition.None else pushEnter(back = true) },
+        popExitTransition = { if (initialState.isTab()) FadeOut else pushExit(back = true) },
     ) {
-        composable<TasksRoute> { TasksScreen(tasksState, tasks, refreshing, viewModel::reconcile, syncActions) }
+        composable<TasksRoute> {
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val tasksState by tasks.state.collectAsStateWithLifecycle()
+            TasksScreen(tasksState, tasks, state.sync.index.isRunning, viewModel::reconcile, syncActions)
+        }
         composable<NotesRoute> {
+            val document by documents.state.collectAsStateWithLifecycle()
+            val searchState by search.state.collectAsStateWithLifecycle()
             ListDetail(
                 detailOpen = document.isOpen,
                 onBack = { if (document.find == null) documents.close() else documents.hideFind() },
@@ -267,6 +270,8 @@ private fun Pages(
             )
         }
         composable<LecturesRoute> {
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val lecturesState by lectures.state.collectAsStateWithLifecycle()
             LecturesScreen(
                 lecturesState,
                 lectures,
@@ -277,6 +282,7 @@ private fun Pages(
             ) { settingsAction() }
         }
         composable<FilesRoute> {
+            val state by viewModel.state.collectAsStateWithLifecycle()
             Frame {
                 FilesScreen(
                     app.search,
@@ -291,6 +297,7 @@ private fun Pages(
             }
         }
         composable<SettingsRoute> {
+            val state by viewModel.state.collectAsStateWithLifecycle()
             Frame { SettingsScreen(state, viewModel, onSelectVault, onSelectLectures, onBack = nav::popBackStack) }
         }
     }
@@ -330,6 +337,7 @@ private fun Rail(selected: Tab, onSelect: (Tab) -> Unit) = Column(
 private fun TabItem(tab: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val highlight by animateFloatAsState(if (selected) 1f else 0f, gentle(), label = "tab")
+    val icon = rememberVectorPainter(tab.icon)
     Column(
         modifier.selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick)
             .padding(top = 8.dp, bottom = 6.dp),
@@ -343,9 +351,9 @@ private fun TabItem(tab: Tab, selected: Boolean, modifier: Modifier, onClick: ()
                     scaleX = lerp(0.5f, 1f, highlight)
                 }.background(palette.primary, CircleShape),
             )
-            Icon(tab.icon, null, Modifier.size(20.dp), lerp(palette.muted, palette.onPrimary, highlight))
+            Icon(icon, { lerp(palette.muted, palette.onPrimary, highlight) }, null, Modifier.size(20.dp))
         }
-        Text(tab.label, color = lerp(palette.muted, palette.foreground, highlight), style = Label)
+        BasicText(tab.label, style = Label, color = { lerp(palette.muted, palette.foreground, highlight) })
     }
 }
 
@@ -366,7 +374,6 @@ private fun NavBackStackEntry.isTab(): Boolean = Tab.entries.any { isAt(it) }
 
 private fun handleShortcut(
     event: KeyEvent,
-    document: DocumentUiState,
     documents: DocumentViewModel,
     readingNote: Boolean,
     openSearch: () -> Unit,
@@ -377,7 +384,7 @@ private fun handleShortcut(
         !readingNote -> return false
         event.isCtrlPressed && event.key == Key.S -> documents.save()
         event.isCtrlPressed && event.key == Key.F -> documents.showFind()
-        event.key == Key.Escape -> if (document.find == null) documents.close() else documents.hideFind()
+        event.key == Key.Escape -> if (documents.state.value.find == null) documents.close() else documents.hideFind()
         else -> return false
     }
     return true
