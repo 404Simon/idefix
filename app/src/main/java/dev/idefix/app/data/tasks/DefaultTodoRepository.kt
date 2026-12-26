@@ -6,6 +6,7 @@ import dev.idefix.app.domain.model.TodoConflictException
 import dev.idefix.app.domain.model.TodoDraft
 import dev.idefix.app.domain.model.TodoItem
 import dev.idefix.app.domain.model.TodoList
+import dev.idefix.app.domain.model.VaultFile
 import dev.idefix.app.domain.repository.IndexRepository
 import dev.idefix.app.domain.repository.SearchRepository
 import dev.idefix.app.domain.repository.TodoRepository
@@ -50,8 +51,16 @@ class DefaultTodoRepository(
         return TodoList(index.reindex(file), file.uri, file.relativePath)
     }
 
+    override suspend fun deleteList(list: TodoList) {
+        vault.delete(locate(list))
+        index.remove(list.fileId)
+    }
+
+    private suspend fun locate(list: TodoList): VaultFile =
+        vault.locate(list) ?: throw FolderAccessException("${list.filename} no longer exists")
+
     private suspend fun edit(list: TodoList, transform: (String) -> String) {
-        val file = vault.locate(list) ?: throw FolderAccessException("${list.filename} no longer exists")
+        val file = locate(list)
         vault.writeText(file, transform(vault.readText(file)))
         index.reindex(file)
     }

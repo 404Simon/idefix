@@ -279,6 +279,18 @@ class VaultIntegrationTest {
     }
 
     @Test
+    fun deletingAListRemovesTheFileAndTheList() = runBlocking {
+        index.rebuild(false)
+        val job = todos.loadLists().first { it.relativePath == "job.TODO.md" }
+
+        todos.deleteList(job)
+
+        assertFalse(File(vaultDir, "job.TODO.md").exists())
+        assertEquals(listOf("TODO.md"), todos.loadLists().map { it.relativePath })
+        assertNull(index.fileId(job))
+    }
+
+    @Test
     fun externalChangesRenameAndDeletionAreReconciled() = runBlocking {
         index.rebuild(false)
         val before = search.search("walrus", SearchMode.TEXT).results.first { it.relativePath == projectPath }

@@ -73,7 +73,8 @@ storage permission is requested.
   and scroll position, and a conflict dialog when another app changed the file.
 - Relative Markdown links open the linked note, including `../` paths.
 - Todo lists are `TODO.md` and `<name>.TODO.md` files. Todos have a title,
-  details and a due date. *Hide future* hides todos that are not due yet.
+  details and a due date. *Hide future* hides todos that are not due yet. The
+  trash button in a list deletes its file after a confirmation.
 - Todo changes show immediately and are then written to the file:
 
   ```markdown

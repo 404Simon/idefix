@@ -95,6 +95,12 @@ class TasksViewModel(
         }
     }
 
+    fun deleteList(list: TodoList) {
+        closeList()
+        _state.update { it.without(list.relativePath) }
+        write { todos.deleteList(list) }
+    }
+
     private fun select(path: String?) = _state.update {
         if (it.selectedPath == path) it else it.copy(selectedPath = path, pendingLines = emptySet())
     }
