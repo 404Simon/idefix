@@ -31,5 +31,6 @@ data class RecentFileEntity(
     @PrimaryKey @ColumnInfo(name = "file_id") val fileId: Long,
     @ColumnInfo(name = "opened_at") val openedAt: Long,
     @ColumnInfo(name = "cursor_offset") val cursorOffset: Int = 0,
+    @ColumnInfo(name = "scroll_item", defaultValue = "0") val scrollItem: Int = 0,
     @ColumnInfo(name = "scroll_offset") val scrollOffset: Int = 0,
 )

@@ -17,6 +17,7 @@ import dev.idefix.app.domain.model.TodoConflictException
 import dev.idefix.app.domain.model.TodoDraft
 import dev.idefix.app.domain.repository.IndexRepository
 import dev.idefix.app.domain.repository.ReadingPosition
+import dev.idefix.app.domain.repository.ScrollPosition
 import dev.idefix.app.domain.repository.SearchRepository
 import dev.idefix.app.domain.repository.TodoRepository
 import dev.idefix.app.domain.repository.VaultRepository
@@ -334,10 +335,10 @@ class VaultIntegrationTest {
         index.rebuild(false)
         val id = index.fileId(vault.resolve(projectPath)!!)!!
         assertEquals(ReadingPosition(), recents.recordOpen(id))
-        recents.updatePosition(id, ReadingPosition(cursorOffset = 30, scrollOffset = 77))
+        recents.updatePosition(id, ReadingPosition(cursorOffset = 30, ScrollPosition(item = 4, offset = 77)))
 
         assertEquals(projectPath, recents.recentFiles.first().single().relativePath)
-        assertEquals(ReadingPosition(30, 77), recents.recordOpen(id))
+        assertEquals(ReadingPosition(30, ScrollPosition(4, 77)), recents.recordOpen(id))
         recents.clearHistory()
         assertTrue(recents.recentFiles.first().isEmpty())
     }

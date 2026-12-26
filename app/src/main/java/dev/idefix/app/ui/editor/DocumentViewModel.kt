@@ -11,6 +11,7 @@ import dev.idefix.app.domain.model.VaultFile
 import dev.idefix.app.domain.repository.IndexRepository
 import dev.idefix.app.domain.repository.ReadingPosition
 import dev.idefix.app.domain.repository.RecentFilesRepository
+import dev.idefix.app.domain.repository.ScrollPosition
 import dev.idefix.app.domain.repository.VaultRepository
 import dev.idefix.app.util.MarkdownLines
 import dev.idefix.app.util.MimeTypes
@@ -79,7 +80,7 @@ class DocumentViewModel(
     private var selectionId = 0L
     private var consumedSelectionId = 0L
 
-    var scrollOffset = 0
+    var scroll = ScrollPosition()
         private set
 
     fun open(note: NoteRef, line: Int? = null, mode: DocumentMode = DocumentMode.PREVIEW) = leave {
@@ -144,8 +145,8 @@ class DocumentViewModel(
         schedulePositionSave()
     }
 
-    fun onScrollChanged(offset: Int) {
-        scrollOffset = offset
+    fun onScrollChanged(position: ScrollPosition) {
+        scroll = position
         schedulePositionSave()
     }
 
@@ -225,7 +226,7 @@ class DocumentViewModel(
         val preview = if (mode == DocumentMode.PREVIEW) parse(content) else null
         val fileId = index.fileId(file)
         val position = fileId?.let { recents.recordOpen(it) } ?: ReadingPosition()
-        scrollOffset = position.scrollOffset
+        scroll = position.scroll
         _state.value = DocumentUiState(
             file = file,
             fileId = fileId,
@@ -258,7 +259,7 @@ class DocumentViewModel(
     private fun reset(state: DocumentUiState) {
         listOf(openJob, positionJob, previewJob, findJob).forEach { it?.cancel() }
         afterLeave = null
-        scrollOffset = 0
+        scroll = ScrollPosition()
         _state.value = state
     }
 
@@ -353,7 +354,7 @@ class DocumentViewModel(
     private fun savePosition() {
         val current = _state.value
         val fileId = current.fileId ?: return
-        val position = ReadingPosition(current.cursorOffset, scrollOffset)
+        val position = ReadingPosition(current.cursorOffset, scroll)
         launch { recents.updatePosition(fileId, position) }
     }
 

@@ -87,7 +87,7 @@ interface FtsDao {
 interface RecentDao {
     @Query(
         """SELECT files.id AS fileId, files.document_uri AS uri, files.relative_path AS relativePath,
-                  opened_at AS openedAt, cursor_offset AS cursorOffset, scroll_offset AS scrollOffset
+                  opened_at AS openedAt
            FROM recent_files JOIN files ON files.id = file_id
            ORDER BY opened_at DESC""",
     )
@@ -99,8 +99,12 @@ interface RecentDao {
     @Upsert
     suspend fun upsert(file: RecentFileEntity)
 
-    @Query("UPDATE recent_files SET cursor_offset = :cursorOffset, scroll_offset = :scrollOffset WHERE file_id = :fileId")
-    suspend fun updatePosition(fileId: Long, cursorOffset: Int, scrollOffset: Int)
+    @Query(
+        """UPDATE recent_files
+           SET cursor_offset = :cursorOffset, scroll_item = :scrollItem, scroll_offset = :scrollOffset
+           WHERE file_id = :fileId""",
+    )
+    suspend fun updatePosition(fileId: Long, cursorOffset: Int, scrollItem: Int, scrollOffset: Int)
 
     @Query("DELETE FROM recent_files")
     suspend fun clear()
