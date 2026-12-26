@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.placeCursorAtEnd
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -40,10 +43,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -170,26 +171,30 @@ fun SearchField(
     revision: Int = 0,
     onSubmit: () -> Unit = {},
 ) {
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = rememberTextFieldState(value)
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(revision) { field = TextFieldValue(value, TextRange(value.length)) }
+    LaunchedEffect(revision) { field.setTextAndPlaceCursorAtEnd(value) }
     BasicTextField(
         field,
-        {
-            val accepted = if (it.text == field.text) it.text else onValueChange(it.text)
-            field = if (accepted == it.text) it else TextFieldValue(accepted, TextRange(accepted.length))
-        },
         modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        inputTransformation = {
+            val typed = toString()
+            val accepted = if (originalText.contentEquals(typed)) typed else onValueChange(typed)
+            if (accepted != typed) {
+                replace(0, length, accepted)
+                placeCursorAtEnd()
+            }
+        },
         textStyle = Body.copy(color = LocalPalette.current.foreground),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-        singleLine = true,
+        onKeyboardAction = { onSubmit() },
+        lineLimits = TextFieldLineLimits.SingleLine,
         cursorBrush = SolidColor(LocalPalette.current.tint),
-        decorationBox = { input ->
+        decorator = { input ->
             FieldFrame(focused, field.text.isEmpty(), placeholder, leading = Lucide.Search, input = input) {
                 if (field.text.isNotEmpty()) {
                     val clear = {
-                        field = TextFieldValue()
+                        field.clearText()
                         onClear()
                     }
                     IconAction(Lucide.X, "Clear search", clear, size = 40.dp)
