@@ -14,8 +14,11 @@ import androidx.sqlite.execSQL
 
 @Database(
     entities = [FileEntity::class, RecentFileEntity::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2, spec = IdefixDatabase.DropDuplicatedColumns::class)],
+    version = 3,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2, spec = IdefixDatabase.DropDuplicatedColumns::class),
+        AutoMigration(from = 2, to = 3),
+    ],
 )
 abstract class IdefixDatabase : RoomDatabase() {
     abstract fun fileDao(): FileDao

@@ -166,7 +166,7 @@ private fun Content(state: DocumentUiState, viewModel: DocumentViewModel) {
         state.mode == DocumentMode.SOURCE -> key(state.file.uri) { SourceEditor(state, viewModel) }
         preview == null -> ErrorState("The preview could not be rendered. Open the source instead.")
         else -> key(state.file.uri) {
-            MarkdownPreview(preview, viewModel::openLink, viewModel.scrollOffset, viewModel::onScrollChanged)
+            MarkdownPreview(preview, viewModel::openLink, viewModel.scroll, viewModel::onScrollChanged)
         }
     }
 }

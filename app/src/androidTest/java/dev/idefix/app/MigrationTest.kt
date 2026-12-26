@@ -7,6 +7,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.idefix.app.data.database.IdefixDatabase
 import dev.idefix.app.data.database.IndexStatus
+import dev.idefix.app.data.recents.DefaultRecentFilesRepository
+import dev.idefix.app.domain.repository.ReadingPosition
+import dev.idefix.app.domain.repository.ScrollPosition
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -48,14 +51,16 @@ class MigrationTest {
                    cursor_offset, scroll_offset) VALUES (7, 'content://a', 'Notes/A.md', 'A.md', 5, 1, 11, 22)""",
             )
         }
-        helper.runMigrationsAndValidate(2).close()
+        helper.runMigrationsAndValidate(3).close()
 
         val database = IdefixDatabase.build(instrumentation.targetContext, NAME)
         try {
             val recent = database.recentDao().observe().first().single()
             assertEquals("Notes/A.md", recent.relativePath)
-            assertEquals(11, recent.cursorOffset)
-            assertEquals(22, recent.scrollOffset)
+            assertEquals(
+                ReadingPosition(11, ScrollPosition(item = 0, offset = 22)),
+                DefaultRecentFilesRepository(database.recentDao()).recordOpen(recent.fileId),
+            )
             assertEquals(IndexStatus.OK, database.fileDao().getAll().single().status)
         } finally {
             database.close()

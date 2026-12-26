@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,10 +45,12 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Lucide
+import com.mikepenz.markdown.compose.MarkdownElement
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownPadding
+import dev.idefix.app.domain.repository.ScrollPosition
 import dev.idefix.app.ui.theme.Body
 import dev.idefix.app.ui.theme.Label
 import dev.idefix.app.ui.theme.LocalPalette
@@ -65,33 +69,38 @@ private val ReadingWidth = 720.dp
 fun MarkdownPreview(
     document: MarkdownDocument,
     onInternalLink: (String) -> Unit,
-    initialScroll: Int = 0,
-    onScrollChanged: (Int) -> Unit = {},
+    initialScroll: ScrollPosition = ScrollPosition(),
+    onScrollChanged: (ScrollPosition) -> Unit = {},
 ) {
     val palette = LocalPalette.current
-    val scroll = rememberScrollState(initialScroll)
-    LaunchedEffect(scroll) { snapshotFlow { scroll.value }.drop(1).collect(onScrollChanged) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = ReadingWidth)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        Arrangement.spacedBy(16.dp),
-    ) {
-        document.frontmatter?.takeIf { it.fields.isNotEmpty() }?.let { FrontmatterCard(it) }
-        CompositionLocalProvider(LocalUriHandler provides rememberLinkHandler(onInternalLink)) {
-            Markdown(
-                document.markdown,
-                colors = markdownColor(
-                    text = palette.foreground,
-                    codeBackground = palette.popover,
-                    inlineCodeBackground = palette.popover,
-                    dividerColor = palette.border,
-                    tableBackground = palette.popover,
-                ),
-                typography = typography(),
-                padding = markdownPadding(block = 5.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+    val list = rememberLazyListState(initialScroll.item, initialScroll.offset)
+    LaunchedEffect(list) {
+        snapshotFlow { ScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
+            .drop(1)
+            .collect(onScrollChanged)
+    }
+    CompositionLocalProvider(LocalUriHandler provides rememberLinkHandler(onInternalLink)) {
+        Markdown(
+            document.markdown,
+            colors = markdownColor(
+                text = palette.foreground,
+                codeBackground = palette.popover,
+                inlineCodeBackground = palette.popover,
+                dividerColor = palette.border,
+                tableBackground = palette.popover,
+            ),
+            typography = typography(),
+            padding = markdownPadding(block = 5.dp),
+            modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = ReadingWidth),
+            success = { markdown, components, modifier ->
+                LazyColumn(modifier, list, PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
+                    document.frontmatter?.takeIf { it.fields.isNotEmpty() }?.let { item { FrontmatterCard(it) } }
+                    items(markdown.node.children, contentType = { it.type }) {
+                        MarkdownElement(it, components, markdown.content)
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -138,7 +147,7 @@ private fun FrontmatterCard(frontmatter: Frontmatter) {
     var expanded by remember { mutableStateOf(true) }
     val details = frontmatter.fields.filterNot { it.isTags }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.popover)
+        Modifier.padding(bottom = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.popover)
             .clickable { expanded = !expanded }.padding(16.dp, 12.dp),
         Arrangement.spacedBy(10.dp),
     ) {

@@ -26,8 +26,6 @@ data class RecentFile(
     override val uri: String,
     override val relativePath: String,
     val openedAt: Long,
-    val cursorOffset: Int = 0,
-    val scrollOffset: Int = 0,
 ) : NoteRef
 
 enum class DocumentMode { PREVIEW, SOURCE }

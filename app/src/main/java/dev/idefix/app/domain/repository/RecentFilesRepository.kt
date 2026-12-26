@@ -3,7 +3,9 @@ package dev.idefix.app.domain.repository
 import dev.idefix.app.domain.model.RecentFile
 import kotlinx.coroutines.flow.Flow
 
-data class ReadingPosition(val cursorOffset: Int = 0, val scrollOffset: Int = 0)
+data class ScrollPosition(val item: Int = 0, val offset: Int = 0)
+
+data class ReadingPosition(val cursorOffset: Int = 0, val scroll: ScrollPosition = ScrollPosition())
 
 interface RecentFilesRepository {
     val recentFiles: Flow<List<RecentFile>>
