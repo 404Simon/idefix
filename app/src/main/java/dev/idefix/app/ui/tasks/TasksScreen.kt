@@ -41,9 +41,11 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ListTodo
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Trash2
 import dev.idefix.app.domain.model.TodoItem
 import dev.idefix.app.domain.model.TodoList
 import dev.idefix.app.ui.components.ButtonStyle
+import dev.idefix.app.ui.components.ConfirmDialog
 import dev.idefix.app.ui.components.EmptyState
 import dev.idefix.app.ui.components.IconAction
 import dev.idefix.app.ui.components.ListDetail
@@ -82,6 +84,7 @@ fun TasksScreen(
 ) {
     val wide = LocalWide.current
     var namingList by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<TodoList?>(null) }
     var editing by remember { mutableStateOf<EditedTodo?>(null) }
 
     LaunchedEffect(wide, state.lists, state.selectedList) {
@@ -110,7 +113,7 @@ fun TasksScreen(
                 EmptyState(Lucide.ListTodo, "Select a list", "Choose a todo list on the left.")
             } else {
                 ListTone(list) {
-                    TodoPage(list, state, viewModel, refreshing, onRefresh) { editing = EditedTodo(it) }
+                    TodoPage(list, state, viewModel, refreshing, onRefresh, { deleting = list }) { editing = EditedTodo(it) }
                 }
             }
         },
@@ -123,6 +126,18 @@ fun TasksScreen(
             viewModel::createList,
             onDismiss = { namingList = false },
             hint = "“job” creates job.TODO.md in the vault.",
+        )
+    }
+    deleting?.let { list ->
+        ConfirmDialog(
+            "Delete ${list.name}?",
+            "${list.filename} is deleted from the vault with ${count(list.tasks.size, "todo")}. This cannot be undone.",
+            "Delete",
+            onConfirm = {
+                deleting = null
+                viewModel.deleteList(list)
+            },
+            onDismiss = { deleting = null },
         )
     }
     editing?.let { (todo) ->
@@ -183,6 +198,7 @@ private fun TodoPage(
     viewModel: TasksViewModel,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    onDelete: () -> Unit,
     onEdit: (TodoItem?) -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     val (done, open) = state.visible(list.tasks).partition { it.completed }
@@ -197,9 +213,9 @@ private fun TodoPage(
             Pill(
                 "Hide future",
                 { viewModel.setHideFuture(!state.hideFuture) },
-                Modifier.padding(end = 8.dp),
                 style = if (state.hideFuture) ButtonStyle.PRIMARY else ButtonStyle.OUTLINE,
             )
+            IconAction(Lucide.Trash2, "Delete list", onDelete)
         },
     ) {
         if (open.isEmpty() && done.isEmpty()) {

@@ -131,6 +131,34 @@ class TasksViewModelTest {
         assertEquals(2, viewModel.state.value.tasks.size)
     }
 
+    @Test
+    fun deletingAListClosesAndHidesItBeforeTheFileIsGone() = runTest(dispatcher.scheduler) {
+        val repository = FakeTodoRepository().apply { gate = CompletableDeferred() }
+        val viewModel = TasksViewModel(repository, SyncCoordinator(), Messages(), MutableStateFlow(0L))
+        advanceUntilIdle()
+        val list = viewModel.state.value.lists.first()
+        viewModel.selectList(list)
+
+        viewModel.deleteList(list)
+
+        assertNull(viewModel.state.value.selectedList)
+        assertTrue(viewModel.state.value.lists.isEmpty())
+        repository.gate?.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.lists.isEmpty())
+    }
+
+    @Test
+    fun aListThatCannotBeDeletedComesBack() = runTest(dispatcher.scheduler) {
+        val viewModel = TasksViewModel(FakeTodoRepository(failWrites = true), SyncCoordinator(), Messages(), MutableStateFlow(0L))
+        advanceUntilIdle()
+
+        viewModel.deleteList(viewModel.state.value.lists.first())
+        advanceUntilIdle()
+
+        assertEquals(listOf("TODO.md"), viewModel.state.value.lists.map { it.relativePath })
+    }
+
     private class FakeTodoRepository(
         private val failWrites: Boolean = false,
     ) : TodoRepository {
@@ -198,6 +226,12 @@ class TasksViewModelTest {
             val created = TodoList(lists.size + 1L, "content://${lists.size + 1}", TodoList.fileNameFor(name))
             lists = lists + created
             return created
+        }
+
+        override suspend fun deleteList(list: TodoList) {
+            gate?.await()
+            if (failWrites) error("write failed")
+            lists = lists.filterNot { it.relativePath == list.relativePath }
         }
 
         private fun todo(line: Int, title: String) = TodoItem(

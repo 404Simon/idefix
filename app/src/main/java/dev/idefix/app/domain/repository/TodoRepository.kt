@@ -16,4 +16,6 @@ interface TodoRepository {
     suspend fun deleteTask(list: TodoList, task: TodoItem)
 
     suspend fun createList(name: String): TodoList
+
+    suspend fun deleteList(list: TodoList)
 }
