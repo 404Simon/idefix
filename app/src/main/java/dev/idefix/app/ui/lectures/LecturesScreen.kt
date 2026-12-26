@@ -5,22 +5,17 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.text.format.Formatter
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,12 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.ExternalLink
@@ -67,17 +60,16 @@ import dev.idefix.app.ui.components.LocalWide
 import dev.idefix.app.ui.components.Page
 import dev.idefix.app.ui.components.Pill
 import dev.idefix.app.ui.components.SearchField
+import dev.idefix.app.ui.components.Tile
 import dev.idefix.app.ui.components.bleed
 import dev.idefix.app.ui.components.count
 import dev.idefix.app.ui.components.facts
-import dev.idefix.app.ui.components.pressable
 import dev.idefix.app.ui.components.relativeTime
 import dev.idefix.app.ui.components.rememberDetail
 import dev.idefix.app.ui.components.wide
 import dev.idefix.app.ui.theme.LocalPalette
 import dev.idefix.app.ui.theme.Mono
 import dev.idefix.app.ui.theme.Toned
-import dev.idefix.app.ui.theme.poster
 import dev.idefix.app.util.MarkdownLines
 
 private const val FILTER_THRESHOLD = 8
@@ -153,18 +145,7 @@ private fun FolderPrompt(configured: Boolean, onChooseFolder: () -> Unit) = Empt
 
 @Composable
 private fun LectureTile(lecture: LectureEntry, selected: Boolean, modifier: Modifier, onClick: () -> Unit) =
-    Toned(lecture.name) {
-        val palette = LocalPalette.current
-        val shape = RoundedCornerShape(18.dp)
-        Box(
-            modifier.padding(bottom = 10.dp).pressable(shape, onClick = onClick)
-                .fillMaxWidth().height(112.dp).background(palette.tile)
-                .border(2.dp, if (selected) palette.primary else Color.Transparent, shape)
-                .padding(14.dp),
-        ) {
-            Text(lecture.name, style = poster(26.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    Toned(lecture.name) { Tile(lecture.name, selected, onClick, modifier) }
 
 @Composable
 private fun FolderPage(
