@@ -73,7 +73,7 @@ fun Pill(
     val content = if (enabled) color else color.copy(alpha = 0.5f)
     val fill by animateColorAsState(style.fill(palette), gentle(), label = "pill")
     Row(
-        modifier.pressable(CircleShape, enabled, onClick).height(42.dp).background(fill).padding(horizontal = 16.dp),
+        modifier.pressable(CircleShape, enabled, onClick).height(38.dp).background(fill).padding(horizontal = 14.dp),
         Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         Alignment.CenterVertically,
     ) {

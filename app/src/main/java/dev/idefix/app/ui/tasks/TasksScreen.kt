@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.CalendarClock
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ListTodo
@@ -55,6 +53,7 @@ import dev.idefix.app.ui.components.NameDialog
 import dev.idefix.app.ui.components.Page
 import dev.idefix.app.ui.components.Pill
 import dev.idefix.app.ui.components.SectionTitle
+import dev.idefix.app.ui.components.Tile
 import dev.idefix.app.ui.components.count
 import dev.idefix.app.ui.components.facts
 import dev.idefix.app.ui.components.pressable
@@ -65,7 +64,6 @@ import dev.idefix.app.ui.theme.LocalPalette
 import dev.idefix.app.ui.theme.Small
 import dev.idefix.app.ui.theme.SmallStrong
 import dev.idefix.app.ui.theme.Toned
-import dev.idefix.app.ui.theme.poster
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -168,20 +166,11 @@ private fun ListTone(list: TodoList, content: @Composable () -> Unit) =
 @Composable
 private fun ListTile(list: TodoList, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
     ListTone(list) {
-        val palette = LocalPalette.current
-        val shape = RoundedCornerShape(18.dp)
-        Column(
-            modifier.padding(bottom = 10.dp).pressable(shape, enabled, onClick)
-                .fillMaxWidth().height(112.dp).background(palette.tile)
-                .border(2.dp, if (selected) palette.primary else Color.Transparent, shape)
-                .padding(14.dp),
-            Arrangement.SpaceBetween,
-        ) {
-            Text(list.name, style = poster(28.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Tile(list.name, selected, onClick, modifier, enabled) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (list.openCount == 0) "All done" else "${list.openCount} open", style = SmallStrong)
                 if (list.overdueCount > 0) {
-                    Text("${list.overdueCount} overdue", color = palette.danger, style = SmallStrong)
+                    Text("${list.overdueCount} overdue", color = LocalPalette.current.danger, style = SmallStrong)
                 }
             }
         }

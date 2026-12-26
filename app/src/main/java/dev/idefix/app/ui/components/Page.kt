@@ -1,6 +1,7 @@
 package dev.idefix.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,11 +31,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -146,6 +149,29 @@ fun ErrorState(message: String, modifier: Modifier = Modifier, onRetry: (() -> U
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) =
     Box(modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { Spinner() }
+
+@Composable
+fun Tile(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    meta: @Composable () -> Unit = {},
+) {
+    val palette = LocalPalette.current
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.padding(bottom = 10.dp).pressable(shape, enabled, onClick)
+            .fillMaxWidth().height(80.dp).background(palette.tile)
+            .border(2.dp, if (selected) palette.primary else Color.Transparent, shape)
+            .padding(horizontal = 14.dp),
+        Arrangement.Center,
+    ) {
+        Text(title, style = poster(26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        meta()
+    }
+}
 
 @Composable
 fun ListRow(
