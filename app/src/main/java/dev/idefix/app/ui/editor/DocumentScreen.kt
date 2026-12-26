@@ -37,6 +37,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronUp
@@ -107,7 +108,8 @@ fun DocumentScreen(state: DocumentUiState, viewModel: DocumentViewModel) {
 }
 
 @Composable
-fun DocumentDialogs(state: DocumentUiState, viewModel: DocumentViewModel) {
+fun DocumentDialogs(viewModel: DocumentViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.confirmLeave) {
         ConfirmDialog(
             "Unsaved changes",

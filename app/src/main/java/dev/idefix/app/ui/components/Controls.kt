@@ -1,6 +1,5 @@
 package dev.idefix.app.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -71,9 +71,10 @@ fun Pill(
 ) {
     val palette = LocalPalette.current
     val content = if (enabled) color else color.copy(alpha = 0.5f)
-    val fill by animateColorAsState(style.fill(palette), gentle(), label = "pill")
+    val fill = animateColorAsState(style.fill(palette), gentle(), label = "pill")
     Row(
-        modifier.pressable(CircleShape, enabled, onClick).height(38.dp).background(fill).padding(horizontal = 14.dp),
+        modifier.pressable(CircleShape, enabled, onClick).height(38.dp).drawBehind { drawRect(fill.value) }
+            .padding(horizontal = 14.dp),
         Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         Alignment.CenterVertically,
     ) {
@@ -104,11 +105,9 @@ fun IconAction(
     color: Color = style.content(LocalPalette.current),
     enabled: Boolean = true,
 ) {
-    val fill by animateColorAsState(style.fill(LocalPalette.current), gentle(), label = "button")
+    val fill = style.fill(LocalPalette.current)
     Box(modifier.pressable(CircleShape, enabled, onClick).size(size).background(fill), Alignment.Center) {
-        AnimatedContent(icon, transitionSpec = { swap() }, label = label) {
-            Icon(it, label, Modifier.size(iconSize), if (enabled) color else color.copy(alpha = 0.35f))
-        }
+        Icon(icon, label, Modifier.size(iconSize), if (enabled) color else color.copy(alpha = 0.35f))
     }
 }
 

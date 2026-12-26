@@ -23,6 +23,8 @@ import dev.idefix.app.domain.repository.TodoRepository
 import dev.idefix.app.domain.repository.VaultRepository
 import dev.idefix.app.sync.SyncCoordinator
 import dev.idefix.app.testing.TestDocumentsProvider
+import java.io.File
+import java.time.LocalDateTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -36,8 +38,6 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.time.LocalDateTime
 
 @RunWith(AndroidJUnit4::class)
 class VaultIntegrationTest {
@@ -199,6 +199,8 @@ class VaultIntegrationTest {
         assertNull(empty.error)
     }
 
+    private suspend fun loadTasks(path: String) = todos.loadLists().first { it.relativePath == path }.tasks
+
     @Test
     fun todoListsAreDiscoveredAndParsed() = runBlocking {
         index.rebuild(false)
@@ -208,7 +210,7 @@ class VaultIntegrationTest {
         assertEquals("Job", lists.last().name)
 
         val main = lists.first()
-        val items = todos.loadTasks(main)
+        val items = loadTasks("TODO.md")
         assertEquals(listOf("Open task", "Done task", "Prepare plan"), items.map { it.title })
         assertFalse(items.first().completed)
         assertTrue(items[1].completed)
@@ -220,14 +222,14 @@ class VaultIntegrationTest {
         assertFalse(items.any { it.title.contains("fake task in code") })
 
         val job = lists.last()
-        assertEquals("Body for the report.", todos.loadTasks(job).first().body)
+        assertEquals("Body for the report.", loadTasks("job.TODO.md").first().body)
     }
 
     @Test
     fun todoMutationsRoundTrip() = runBlocking {
         index.rebuild(false)
         val main = todos.loadLists().first { it.relativePath == "TODO.md" }
-        val open = todos.loadTasks(main).first { it.title == "Open task" }
+        val open = loadTasks("TODO.md").first { it.title == "Open task" }
 
         todos.setCompleted(main, open, true)
         val toggled = File(vaultDir, "TODO.md").readText()
@@ -235,7 +237,7 @@ class VaultIntegrationTest {
         assertTrue(toggled.contains("  due: 2026-10-30 18:00"))
         assertTrue(toggled.contains("  Remember the milk."))
 
-        val refreshed = todos.loadTasks(main).first { it.title == "Open task" }
+        val refreshed = loadTasks("TODO.md").first { it.title == "Open task" }
         todos.updateTask(
             main,
             refreshed,
@@ -251,17 +253,17 @@ class VaultIntegrationTest {
         )
 
         todos.addTask(main, TodoDraft("New todo", "New body", LocalDateTime.of(2026, 12, 24, 20, 0)))
-        val added = todos.loadTasks(main).first { it.title == "New todo" }
+        val added = loadTasks("TODO.md").first { it.title == "New todo" }
         assertEquals("New body", added.body)
         todos.deleteTask(main, added)
-        assertFalse(todos.loadTasks(main).any { it.title == "New todo" })
+        assertFalse(loadTasks("TODO.md").any { it.title == "New todo" })
     }
 
     @Test
     fun todoConflictWhenTheBlockChangesExternally() = runBlocking {
         index.rebuild(false)
         val main = todos.loadLists().first { it.relativePath == "TODO.md" }
-        val task = todos.loadTasks(main).first { it.title == "Prepare plan" }
+        val task = loadTasks("TODO.md").first { it.title == "Prepare plan" }
         val taskFile = File(vaultDir, "TODO.md")
         taskFile.writeText(taskFile.readText().replace("Prepare plan", "Renamed externally"))
         assertFailsWith<TodoConflictException> { todos.setCompleted(main, task, true) }

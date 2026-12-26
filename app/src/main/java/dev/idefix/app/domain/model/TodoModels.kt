@@ -6,9 +6,10 @@ data class TodoList(
     val fileId: Long,
     override val uri: String,
     override val relativePath: String,
-    val openCount: Int = 0,
-    val overdueCount: Int = 0,
+    val tasks: List<TodoItem> = emptyList(),
 ) : NoteRef {
+    val openCount: Int get() = tasks.count { !it.completed }
+    val overdueCount: Int get() = LocalDateTime.now().let { now -> tasks.count { it.isOverdue(now) } }
     val name: String get() = displayName(filename)
     val isMain: Boolean get() = filename.equals(MAIN_FILE, ignoreCase = true)
 

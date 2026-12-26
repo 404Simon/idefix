@@ -1,0 +1,6 @@
+HSPLdev/idefix/app/**->**(**)**
+Ldev/idefix/app/**;
+HSPLcom/mikepenz/markdown/**->**(**)**
+Lcom/mikepenz/markdown/**;
+HSPLorg/intellij/markdown/**->**(**)**
+Lorg/intellij/markdown/**;

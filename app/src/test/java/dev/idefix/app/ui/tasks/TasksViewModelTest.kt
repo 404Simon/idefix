@@ -121,6 +121,16 @@ class TasksViewModelTest {
         assertEquals("job.TODO.md", viewModel.state.value.selectedList?.relativePath)
     }
 
+    @Test
+    fun openingAListShowsItsTodosImmediately() = runTest(dispatcher.scheduler) {
+        val viewModel = TasksViewModel(FakeTodoRepository().apply { seedTasks(2) }, SyncCoordinator(), Messages(), MutableStateFlow(0L))
+        advanceUntilIdle()
+
+        viewModel.selectList(viewModel.state.value.lists.first())
+
+        assertEquals(2, viewModel.state.value.tasks.size)
+    }
+
     private class FakeTodoRepository(
         private val failWrites: Boolean = false,
     ) : TodoRepository {
@@ -140,10 +150,8 @@ class TasksViewModelTest {
                 .toMutableList()
         }
 
-        override suspend fun loadLists(): List<TodoList> = lists
-
-        override suspend fun loadTasks(list: TodoList): List<TodoItem> =
-            tasks[list.relativePath].orEmpty()
+        override suspend fun loadLists(): List<TodoList> =
+            lists.map { it.copy(tasks = tasks[it.relativePath].orEmpty().toList()) }
 
         override suspend fun addTask(list: TodoList, draft: TodoDraft) {
             if (failWrites) error("write failed")

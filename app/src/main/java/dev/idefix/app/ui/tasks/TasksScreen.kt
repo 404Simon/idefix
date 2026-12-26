@@ -140,7 +140,7 @@ private data class EditedTodo(val todo: TodoItem?)
 private fun LazyGridScope.lists(state: TasksUiState, onSelect: (TodoList) -> Unit, onCreate: () -> Unit) {
     if (state.lists.isEmpty()) {
         wide {
-            if (state.isLoadingLists) {
+            if (state.isLoading) {
                 LoadingState()
             } else {
                 EmptyState(Lucide.ListTodo, "No todo lists", "Lists are TODO.md and *.TODO.md files in your vault.") {
@@ -185,7 +185,7 @@ private fun TodoPage(
     onRefresh: () -> Unit,
     onEdit: (TodoItem?) -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
-    val (done, open) = state.visibleTasks().partition { it.completed }
+    val (done, open) = state.visible(list.tasks).partition { it.completed }
     val overdue = list.overdueCount.takeIf { it > 0 }?.let { "$it overdue" }
     Page(
         list.name,
@@ -202,13 +202,12 @@ private fun TodoPage(
             )
         },
     ) {
-        when {
-            state.isLoadingTasks -> wide { LoadingState() }
-            open.isEmpty() && done.isEmpty() -> wide {
+        if (open.isEmpty() && done.isEmpty()) {
+            wide {
                 EmptyState(
                     Lucide.ListTodo,
-                    if (state.tasks.isEmpty()) "No todos yet" else "Nothing due",
-                    if (state.tasks.isEmpty()) "Add the first one with the plus button." else "Future todos are hidden.",
+                    if (list.tasks.isEmpty()) "No todos yet" else "Nothing due",
+                    if (list.tasks.isEmpty()) "Add the first one with the plus button." else "Future todos are hidden.",
                 )
             }
         }

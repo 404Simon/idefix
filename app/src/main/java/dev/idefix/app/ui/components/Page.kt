@@ -187,7 +187,7 @@ fun ListRow(
     val palette = LocalPalette.current
     Row(
         modifier.fillMaxWidth().pressable(RoundedCornerShape(14.dp), onClick = onClick)
-            .background(if (selected) palette.tint.copy(alpha = 0.14f) else palette.background)
+            .background(if (selected) palette.tint.copy(alpha = 0.14f) else Color.Transparent)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         Arrangement.spacedBy(14.dp),
     ) {

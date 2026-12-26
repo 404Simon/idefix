@@ -12,33 +12,25 @@ class TasksUiStateTest {
     private val dueNow = todo("Due now", now.minusMinutes(1))
     private val future = todo("Future", now.plusHours(2))
     private val undated = todo("Undated", null)
+    private val todos = listOf(overdue, dueNow, future, undated)
 
     @Test
     fun hideFutureKeepsDueOverdueAndUndatedTodos() {
-        val state = TasksUiState(
-            tasks = listOf(overdue, dueNow, future, undated),
-            hideFuture = true,
-        )
+        val state = TasksUiState(hideFuture = true)
 
         assertEquals(
             listOf("Overdue", "Due now", "Undated"),
-            state.visibleTasks(now).map { it.title },
+            state.visible(todos, now).map { it.title },
         )
     }
 
     @Test
     fun turningTheFilterOffShowsEverything() {
-        val state = TasksUiState(
-            tasks = listOf(overdue, dueNow, future, undated),
-            hideFuture = false,
-        )
+        val state = TasksUiState(hideFuture = false)
 
-        assertEquals(4, state.visibleTasks(now).size)
-        assertEquals(2, state.overdueCountFor(now))
+        assertEquals(4, state.visible(todos, now).size)
+        assertEquals(2, todos.count { it.isOverdue(now) })
     }
-
-    private fun TasksUiState.overdueCountFor(now: LocalDateTime): Int =
-        tasks.count { it.isOverdue(now) }
 
     private fun todo(title: String, due: LocalDateTime?) = TodoItem(
         startLine = 1,

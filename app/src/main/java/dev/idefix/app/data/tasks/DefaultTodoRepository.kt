@@ -12,7 +12,8 @@ import dev.idefix.app.domain.repository.TodoRepository
 import dev.idefix.app.domain.repository.VaultRepository
 import dev.idefix.app.domain.tasks.TodoEditor
 import dev.idefix.app.domain.tasks.TodoParser
-import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class DefaultTodoRepository(
     private val search: SearchRepository,
@@ -21,24 +22,12 @@ class DefaultTodoRepository(
     private val index: IndexRepository,
 ) : TodoRepository {
 
-    override suspend fun loadLists(): List<TodoList> {
-        val now = LocalDateTime.now()
-        return search.notes()
+    override suspend fun loadLists(): List<TodoList> = withContext(Dispatchers.Default) {
+        search.notes()
             .filter { TodoList.isTodoFile(it.filename) }
-            .map { note ->
-                val tasks = tasksOf(note.fileId)
-                TodoList(
-                    fileId = note.fileId,
-                    uri = note.uri,
-                    relativePath = note.relativePath,
-                    openCount = tasks.count { !it.completed },
-                    overdueCount = tasks.count { it.isOverdue(now) },
-                )
-            }
+            .map { TodoList(it.fileId, it.uri, it.relativePath, TodoParser.parse(ftsDao.contentFor(it.fileId).orEmpty())) }
             .sortedWith(TodoList.displayOrder)
     }
-
-    override suspend fun loadTasks(list: TodoList): List<TodoItem> = tasksOf(list.fileId)
 
     override suspend fun addTask(list: TodoList, draft: TodoDraft) =
         edit(list) { TodoEditor.appendTask(it, draft) }
@@ -60,9 +49,6 @@ class DefaultTodoRepository(
         val file = vault.createNote(folder = "", filename)
         return TodoList(index.reindex(file), file.uri, file.relativePath)
     }
-
-    private suspend fun tasksOf(fileId: Long): List<TodoItem> =
-        TodoParser.parse(ftsDao.contentFor(fileId).orEmpty())
 
     private suspend fun edit(list: TodoList, transform: (String) -> String) {
         val file = vault.locate(list) ?: throw FolderAccessException("${list.filename} no longer exists")

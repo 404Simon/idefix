@@ -95,7 +95,7 @@ private fun SlidingPanes(
         Modifier.fillMaxSize(),
         transitionSpec = {
             val back = !targetState
-            (pushEnter(back) togetherWith pushExit(back)).apply { targetContentZIndex = if (back) 0f else 1f }
+            (pushEnter(back) togetherWith pushExit(back)).apply { targetContentZIndex = if (back) 0f else 1f } using null
         },
     ) { pane(it) }
 }

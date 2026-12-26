@@ -7,8 +7,6 @@ import dev.idefix.app.domain.model.TodoList
 interface TodoRepository {
     suspend fun loadLists(): List<TodoList>
 
-    suspend fun loadTasks(list: TodoList): List<TodoItem>
-
     suspend fun addTask(list: TodoList, draft: TodoDraft)
 
     suspend fun updateTask(list: TodoList, task: TodoItem, draft: TodoDraft)
